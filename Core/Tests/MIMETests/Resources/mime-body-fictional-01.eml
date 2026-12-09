@@ -1,0 +1,11 @@
+Content-Type: multipart/alternative; boundary="Thunderbird-Test-Alternative-01"
+MIME-Version: 1.0
+
+--Thunderbird-Test-Alternative-01
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+<html><body><h1>Hello from Tove Sample</h1><p>Fictional HTML fixture for tove@example.invalid: ca=
+f=C3=A9, =C3=A5=C3=A4=C3=B6, <strong>bold</strong>, &amp; special charac=
+ters =F0=9F=98=80.</p></body></html>
+--Thunderbird-Test-Alternative-01--

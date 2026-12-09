@@ -16,6 +16,8 @@ public final class AccountManager {
 
     /// The most recent error encountered when managing accounts.
     public var error: AccountError?
+    private var tokenRenewalTask: Task<Void, Never>?
+    private var tokenRenewalID: UUID?
 
     /// Returns the account with the given unique identifier.
     ///
@@ -104,9 +106,30 @@ public final class AccountManager {
     ///
     /// Any errors during renewal are recorded in the `error` property.
     public func checkAndRenewExpirations() async {
+        if let tokenRenewalTask {
+            await tokenRenewalTask.value
+            return
+        }
+        let renewalID = UUID()
+        tokenRenewalID = renewalID
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.renewExpiredAuthorizations()
+        }
+        tokenRenewalTask = task
+        await task.value
+        if tokenRenewalID == renewalID {
+            tokenRenewalTask = nil
+            tokenRenewalID = nil
+        }
+    }
+
+    /// Performs one shared renewal pass for concurrent callers.
+    private func renewExpiredAuthorizations() async {
+        error = nil
         for account in allAccounts {
             guard account.authenticationType == .oauth2, account.authorization.isExpired,
-                let refreshToken: String = account.authorization.refreshToken, !refreshToken.isEmpty,
+                let refreshToken: String = account.authorization.refreshToken,
                 let user: String = account.incomingServer?.username
             else {
                 continue
@@ -116,11 +139,16 @@ public final class AccountManager {
                 guard let authConfig: OAuth2.Configuration = try await account.authConfig else {
                     throw URLError(.unsupportedURL)
                 }
-                account.authorization = try await renewExpiredToken(
+                let renewedAuthorization = try await renewExpiredToken(
                     authConfig: authConfig,
                     refreshToken: refreshToken,
                     user: user
                 )
+                // Skip an account removed or reauthenticated while the network request was in flight.
+                guard let current = self.account(for: account.id),
+                    current.authorization.refreshToken == refreshToken
+                else { continue }
+                account.authorization = renewedAuthorization
             } catch {
                 self.error = .authorization(error)
             }

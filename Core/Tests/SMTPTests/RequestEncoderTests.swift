@@ -15,6 +15,22 @@ struct RequestEncoderTests {
         #expect(try toHeader(Email(sender: "sender@example.com", recipients: ["recipient@example.com"])) == "To: recipient@example.com")
     }
 
+    @Test func encodeTransferDataIncludesCcAndPreventsSubjectHeaderInjection() throws {
+        let email = Email(
+            sender: "sender@example.com",
+            recipients: ["recipient@example.com"],
+            copied: ["copy@example.com"],
+            subject: "Hello\r\nBcc: hidden@example.com"
+        )
+        var buffer = ByteBuffer()
+        try RequestEncoder().encode(data: .transferData(email), out: &buffer)
+        let encoded = buffer.readString(length: buffer.readableBytes) ?? ""
+
+        #expect(encoded.contains("Cc: copy@example.com\r\n"))
+        #expect(encoded.contains("Subject: Hello  Bcc: hidden@example.com\r\n"))
+        #expect(!encoded.contains("\r\nBcc: hidden@example.com\r\n"))
+    }
+
     private func toHeader(_ email: Email) throws -> String? {
         var buffer: ByteBuffer = ByteBuffer()
         try RequestEncoder().encode(data: .transferData(email), out: &buffer)
@@ -29,6 +45,10 @@ struct RequestEncoderTests {
         #expect(buffer.readString(length: buffer.readableBytes) == "STARTTLS\r\n")
         try RequestEncoder().encode(data: .authLogin, out: &buffer)
         #expect(buffer.readString(length: buffer.readableBytes) == "AUTH LOGIN\r\n")
+        try RequestEncoder().encode(data: .authXOAuth2(user: "alice@example.com", token: "token-123"), out: &buffer)
+        #expect(buffer.readString(length: buffer.readableBytes) == "AUTH XOAUTH2 dXNlcj1hbGljZUBleGFtcGxlLmNvbQFhdXRoPUJlYXJlciB0b2tlbi0xMjMBAQ==\r\n")
+        try RequestEncoder().encode(data: .authContinuation, out: &buffer)
+        #expect(buffer.readString(length: buffer.readableBytes) == "\r\n")
         try RequestEncoder().encode(data: .authUser("user@example.com"), out: &buffer)
         #expect(buffer.readString(length: buffer.readableBytes) == "dXNlckBleGFtcGxlLmNvbQ==\r\n")
         try RequestEncoder().encode(data: .authPassword("P@s$W0rd"), out: &buffer)

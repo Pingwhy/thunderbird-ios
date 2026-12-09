@@ -1,0 +1,16 @@
+Content-Type: multipart/alternative; boundary="Thunderbird-Test-Alternative-07"
+MIME-Version: 1.0
+
+--Thunderbird-Test-Alternative-07
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+Fictional text alternative from Jules Example: a test of punctuation, ca=
+f=C3=A9, and plain text.
+--Thunderbird-Test-Alternative-07
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+<p>Fictional HTML from Jules Example: <em>markup</em>, caf=C3=A9 and pun=
+ctuation.</p>
+--Thunderbird-Test-Alternative-07--

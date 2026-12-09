@@ -194,19 +194,45 @@ extension SMTP.Server {
     ///   - server: The generic server configuration which must specify the SMTP protocol.
     ///   - authorization: The credentials to use for authentication.
     /// - Throws: `SMTPError.serverProtocolMismatch` when `server.serverProtocol` is not `.smtp`.
-    /// - Throws: `SMTPError.requiredTLSNotConfigured` when `.tls` is incorrectly specified for SMTP.
-    /// - Throws: `SMTPError.serverProtocolMismatch` when OAuth2 is requested for SMTP.
+    /// - Throws: `SMTPError.requiredTLSNotConfigured` when authentication is configured without transport encryption.
+    /// - Throws: `SMTPError.authenticationExpired` when the selected OAuth access token has expired.
     public init(_ server: Server, authorization: Authorization) throws {
         guard server.serverProtocol == .smtp else {
             throw SMTPError.serverProtocolMismatch
         }
-        guard server.connectionSecurity != .tls else {
+        let method: AuthenticationMethod
+        let credential: String
+        switch server.authenticationType {
+        case .none:
+            method = .none
+            credential = ""
+        case .password:
+            guard case .basic(_, let password) = authorization else {
+                throw SMTPError.response("Authentication credential not found")
+            }
+            method = .login
+            credential = password
+        case .oauth2:
+            guard case .oauth(_, let token, _) = authorization else {
+                throw SMTPError.response("Authentication credential not found")
+            }
+            guard !authorization.isExpired else {
+                throw SMTPError.authenticationExpired
+            }
+            method = .xoauth2
+            credential = token.value
+        }
+        guard method == .none || server.connectionSecurity != .none else {
             throw SMTPError.requiredTLSNotConfigured
         }
-        guard server.authenticationType != .oauth2 else {
-            throw SMTPError.serverProtocolMismatch
-        }
-        self.init(hostname: server.hostname, username: server.username, password: authorization.rawValue)
+        self.init(
+            server.connectionSecurity,
+            hostname: server.hostname,
+            username: server.username,
+            password: credential,
+            port: server.port,
+            authenticationMethod: method
+        )
     }
 }
 

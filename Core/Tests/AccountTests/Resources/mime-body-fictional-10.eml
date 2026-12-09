@@ -1,0 +1,26 @@
+Content-Type: multipart/mixed; boundary="Thunderbird-Test-Alternative-10"
+MIME-Version: 1.0
+
+--Thunderbird-Test-Alternative-10
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+<html><body><h2>Fictional attachment test</h2><p>No real invoice or acco=
+unt details. Signed, Nia Example.</p></body></html>
+--Thunderbird-Test-Alternative-10
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="sample-document.pdf"
+
+JVBERi0xLjQNCjEgMCBvYmoNCjw8IC9UeXBlIC9DYXRhbG9nIC9QYWdlcyAyIDAgUiA+Pg0KZW5k
+b2JqDQoyIDAgb2JqDQo8PCAvVHlwZSAvUGFnZXMgL0tpZHMgWzMgMCBSXSAvQ291bnQgMSA+Pg0K
+ZW5kb2JqDQozIDAgb2JqDQo8PCAvVHlwZSAvUGFnZSAvUGFyZW50IDIgMCBSIC9NZWRpYUJveCBb
+MCAwIDIwMCAyMDBdIC9SZXNvdXJjZXMgPDwgL0ZvbnQgPDwgL0YxIDUgMCBSID4+ID4+IC9Db250
+ZW50cyA0IDAgUiA+Pg0KZW5kb2JqDQo0IDAgb2JqDQo8PCAvTGVuZ3RoIDUwID4+DQpzdHJlYW0N
+CkJUIC9GMSAxMiBUZiAyMCAxMDAgVGQgKFN5bnRoZXRpYyBNSU1FIHRlc3QpIFRqIEVUDQplbmRz
+dHJlYW0NCmVuZG9iag0KNSAwIG9iag0KPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9C
+YXNlRm9udCAvSGVsdmV0aWNhID4+DQplbmRvYmoNCnhyZWYNCjAgNg0KMDAwMDAwMDAwMCA2NTUz
+NSBmIA0KMDAwMDAwMDAxMCAwMDAwMCBuIA0KMDAwMDAwMDA2MiAwMDAwMCBuIA0KMDAwMDAwMDEy
+MiAwMDAwMCBuIA0KMDAwMDAwMDI1MSAwMDAwMCBuIA0KMDAwMDAwMDM1NyAwMDAwMCBuIA0KdHJh
+aWxlcg0KPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+Pg0Kc3RhcnR4cmVmDQo0MzANCiUlRU9GDQo=
+--Thunderbird-Test-Alternative-10--

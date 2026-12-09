@@ -13,14 +13,13 @@ import SwiftUI
 /// email pushes `ReadEmailView`, and the compose button pushes `ComposeView`. The menu button in the toolbar opens
 /// `DrawerView`. `ContentView` presents this view once an account exists.
 ///
-/// - Important: Until the mailbox returns emails, the list shows `TempEmail.sampleData` placeholders. That includes
-///   while a newly chosen mailbox loads, when loading fails, which also presents the error in an alert, and when the
-///   mailbox has no emails.
 struct EmailListView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
     @State private var emails: [Email] = []
     @State private var error: Error?
     @State private var isRefreshing: Bool = false
+    @State private var hasLoadedMailbox: Bool = false
+    @State private var mailboxLoadID: UUID = UUID()
     @State private var path: NavigationPath = NavigationPath()
     @State private var selection: MailboxSelection?
     @State private var selections: Set<UUID> = []
@@ -55,16 +54,23 @@ struct EmailListView: View {
         guard let shown: MailboxSelection = shownMailbox,
             let account: Account = shownAccount
         else { return }
+        let loadID: UUID = UUID()
+        mailboxLoadID = loadID
         isRefreshing = true
-        defer { isRefreshing = false }
+        defer {
+            if loadID == mailboxLoadID { isRefreshing = false }
+        }
         do {
             let emails: [Email] = try await account.emails(inMailbox: shown.mailbox)
-            guard shown == shownMailbox else { return }
+            guard loadID == mailboxLoadID, shown == shownMailbox else { return }
             self.emails = emails
+            error = nil
+            hasLoadedMailbox = true
         } catch is CancellationError {
             // The view went away or the refresh was abandoned: nothing to report
         } catch {
-            guard shown == shownMailbox else { return }
+            guard loadID == mailboxLoadID, shown == shownMailbox else { return }
+            hasLoadedMailbox = true
             self.error = AccountError(error) ?? error
         }
     }
@@ -73,40 +79,40 @@ struct EmailListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ZStack(alignment: .bottomTrailing) {
-                if !emails.isEmpty {
-                    VStack {
-                        List(emails, id: \.id, selection: $selections) { email in
-                            NavigationLink(destination: {
-                                ReadEmailView(email, account: shownAccount)
-                            }) {
-                                EmailCellView(email: email)
-                            }
-                            .listRowSeparator(.hidden)
-                            .navigationLinkIndicatorVisibility(.hidden)
-                            .accessibilityHidden(showDrawer)
+                switch MailboxContentState.resolve(
+                    isLoading: isRefreshing && !hasLoadedMailbox,
+                    hasEmails: !emails.isEmpty,
+                    hasError: error != nil
+                ) {
+                case .loading:
+                    ProgressView("Loading messages")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .empty:
+                    ContentUnavailableView("No messages", systemImage: "tray", description: Text("This mailbox is empty."))
+                case .failed:
+                    ContentUnavailableView {
+                        Label("Couldn't load messages", systemImage: "wifi.exclamationmark")
+                    } description: {
+                        Text("Check your internet connection and account sign-in, then try again.")
+                    } actions: {
+                        Button("Retry") {
+                            Task { await refresh() }
                         }
-                        .listStyle(.plain)
+                        .buttonStyle(.borderedProminent)
                     }
-                    .refreshable {
-                        await refresh()
-                    }
-                } else {
-                    VStack {
-                        List(TempEmail.sampleData, id: \.uuid, selection: $selections) { email in
-                            NavigationLink(destination: {
-                                ReadEmailView(email)
-                            }) {
-                                EmailCellView(email: email)
-                            }
-                            .listRowSeparator(.hidden)
-                            .navigationLinkIndicatorVisibility(.hidden)
-                            .accessibilityHidden(showDrawer)
+                case .messages:
+                    List(emails, id: \.id, selection: $selections) { email in
+                        NavigationLink(destination: {
+                            ReadEmailView(email, account: shownAccount)
+                        }) {
+                            EmailCellView(email: email)
                         }
-                        .listStyle(.plain)
+                        .listRowSeparator(.hidden)
+                        .navigationLinkIndicatorVisibility(.hidden)
+                        .accessibilityHidden(showDrawer)
                     }
-                    .refreshable {
-                        await refresh()
-                    }
+                    .listStyle(.plain)
+                    .refreshable { await refresh() }
                 }
                 Button {
                     path.append("compose")
@@ -140,13 +146,31 @@ struct EmailListView: View {
                 }
             }
             .onChange(of: shownMailbox) {
+                mailboxLoadID = UUID()
                 emails = []  // Don't show, or open, the previous mailbox's emails while the new one loads
+                error = nil
+                hasLoadedMailbox = false
             }
             .task(id: shownMailbox) {
                 await refresh()
             }
         }
         .error($error)
+    }
+}
+
+/// Determines which mailbox presentation is appropriate without substituting sample messages.
+enum MailboxContentState: Equatable {
+    case loading
+    case empty
+    case failed
+    case messages
+
+    static func resolve(isLoading: Bool, hasEmails: Bool, hasError: Bool) -> Self {
+        if hasEmails { return .messages }
+        if isLoading { return .loading }
+        if hasError { return .failed }
+        return .empty
     }
 }
 

@@ -11,61 +11,69 @@ struct EmailBodyTests {}
 extension EmailBodyTests {
     @Test(arguments: uuids) func bodyInit(_ uuid: String) throws {
         let body: EmailBody = try EmailBody(body: try Body(.mock(uuid)))
+        let expected: (html: Bool, text: Bool, attachments: Int)
         switch uuid {
-        case "2EA571DD":
-            #expect(body.attachments.isEmpty == true)
-            #expect(body.html(.none)?.count == 4239)
-            #expect(body.text == nil)
-        case "976C6A94":
-            #expect(body.attachments.isEmpty == true)
-            #expect(body.html(.none)?.count == 27271)
-            #expect(body.text?.count == 1842)
-        case "86925F24":
-            #expect(body.attachments.isEmpty == true)
-            #expect(body.html(.none)?.count == 3243)
-            #expect(body.text?.count == 2172)
-        case "7A690F43":
-            #expect(body.attachments.isEmpty == true)
-            #expect(body.html(.none) == nil)
-            #expect(body.text?.count == 1591)
-        case "60EB5CAE":
-            #expect(body.attachments.isEmpty == true)
-            #expect(body.html(.none) == nil)
-            #expect(body.text?.count == 2387)
-        case "F02140B7":
-            #expect(body.attachments.count == 1)
-            #expect(body.html(.none)?.count == 2741)
-            #expect(body.text == nil)
-        case "BFA06D93":
-            #expect(body.attachments.isEmpty == true)
-            #expect(body.html(.none)?.count == 65621)
-            #expect(body.text?.count == 599)
-        case "89526045":
-            #expect(body.attachments.isEmpty == true)
-            #expect(body.html(.none)?.count == 8072)
-            #expect(body.text == nil)
-        case "E18BEE81":
-            #expect(body.attachments.isEmpty == true)
-            #expect(body.html(.none)?.count == 18084)
-            #expect(body.text?.count == 962)
-        case "2874E3C9":
-            #expect(body.attachments.count == 1)
-            #expect(body.html(.none)?.count == 34165)
-            #expect(body.text == nil)
-        case "1759430F":
-            #expect(body.attachments.isEmpty == true)
-            #expect(body.html(.none)?.count == 15687)
-            #expect(body.text?.count == 2916)
-        case "E1FA0690":
-            #expect(body.attachments.isEmpty == true)
-            #expect(body.html(.none)?.count == 126076)
-            #expect(body.text?.count == 15450)
-        case "CFD4D3A3":
-            #expect(body.attachments.count == 5)
-            #expect(body.html(.none)?.count == 5644)
-            #expect(body.text?.count == 1492)
+        case "fictional-01":
+            expected = (true, false, 0)
+        case "fictional-02":
+            expected = (true, true, 0)
+        case "fictional-03":
+            expected = (true, true, 0)
+        case "fictional-04":
+            expected = (false, true, 0)
+        case "fictional-05":
+            expected = (false, true, 0)
+        case "fictional-06":
+            expected = (true, false, 1)
+        case "fictional-07":
+            expected = (true, true, 0)
+        case "fictional-08":
+            expected = (true, false, 0)
+        case "fictional-09":
+            expected = (true, true, 0)
+        case "fictional-10":
+            expected = (true, false, 1)
+        case "fictional-11":
+            expected = (false, true, 0)
+        case "fictional-12":
+            expected = (true, true, 0)
+        case "fictional-13":
+            expected = (true, true, 5)
         default:
             throw URLError(.fileDoesNotExist)
+        }
+
+        #expect((body.html(.none) != nil) == expected.html)
+        #expect((body.text != nil) == expected.text)
+        #expect(body.attachments.count == expected.attachments)
+
+        if let html: String = body.html(.none) {
+            #expect(!html.isEmpty)
+            #expect(html.contains("<"))
+        }
+        if let text: String = body.text {
+            #expect(!text.isEmpty)
+        }
+        if uuid == "fictional-01" {
+            #expect(body.html(.none)?.contains("tove@example.invalid") == true)
+            #expect(body.html(.none)?.contains("😀") == true)
+            #expect(body.html(.none)?.contains("&amp;") == true)
+        } else if uuid == "fictional-03" {
+            #expect(body.html(.none)?.contains("naïve") == true)
+        } else if uuid == "fictional-08" {
+            #expect(body.html(.none)?.contains("café") == true)
+        } else if uuid == "fictional-04" {
+            #expect(body.text?.contains("café") == true)
+        } else if uuid == "fictional-11" {
+            #expect(body.text?.contains("Mira Example") == true)
+        }
+        if uuid == "fictional-06" {
+            #expect(body.attachments.first?.contentType == .image("png"))
+        } else if uuid == "fictional-10" {
+            #expect(body.attachments.first?.contentType == .application("pdf"))
+        } else if uuid == "fictional-13" {
+            #expect(body.attachments.filter { $0.contentType == .image("jpeg") }.count == 4)
+            #expect(body.attachments.filter { $0.contentType == .image("png") }.count == 1)
         }
     }
 }
@@ -78,17 +86,17 @@ extension Data {
 
 // Short UUID strings correspond to `mime-body`-prefixed `.eml` file in test `Resources`
 private let uuids: [String] = [
-    "2EA571DD",
-    "976C6A94",
-    "86925F24",
-    "7A690F43",
-    "60EB5CAE",
-    "F02140B7",
-    "BFA06D93",
-    "89526045",
-    "E18BEE81",
-    "2874E3C9",
-    "1759430F",
-    "E1FA0690",
-    "CFD4D3A3"
+    "fictional-01",
+    "fictional-02",
+    "fictional-03",
+    "fictional-04",
+    "fictional-05",
+    "fictional-06",
+    "fictional-07",
+    "fictional-08",
+    "fictional-09",
+    "fictional-10",
+    "fictional-11",
+    "fictional-12",
+    "fictional-13"
 ]

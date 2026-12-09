@@ -1,0 +1,16 @@
+Content-Type: multipart/alternative; boundary="Thunderbird-Test-Alternative-02"
+MIME-Version: 1.0
+
+--Thunderbird-Test-Alternative-02
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+Mira Example writes: caf=C3=A9, =C3=A5=C3=A4=C3=B6, punctuation !? and e=
+moji =F0=9F=98=80.
+--Thunderbird-Test-Alternative-02
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+<p>Fictional HTML from Mira Example =E2=80=94 <em>caf=C3=A9</em> &amp; s=
+tars =E2=98=85.</p>
+--Thunderbird-Test-Alternative-02--

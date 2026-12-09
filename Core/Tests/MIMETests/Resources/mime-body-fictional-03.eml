@@ -1,0 +1,15 @@
+Content-Type: multipart/alternative; boundary="Thunderbird-Test-Alternative-03"
+MIME-Version: 1.0
+
+--Thunderbird-Test-Alternative-03
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: base64
+
+Um9iaW4gRXhhbXBsZTogYmFzZTY0IFVURi04IHRlc3Qg4oCUIHLDqXN1bcOpLCDOlc67zrvOt869
+zrnOus6sLCDwn5iALg==
+--Thunderbird-Test-Alternative-03
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: base64
+
+PHA+QmFzZTY0IEhUTUw6IG5hw692ZSwgZXNwYcOxb2wsIDxiPnNhZmU8L2I+LjwvcD4=
+--Thunderbird-Test-Alternative-03--

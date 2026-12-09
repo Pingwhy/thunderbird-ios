@@ -12,7 +12,7 @@ public struct Email: Identifiable, Sendable {
     public let sender: EmailAddress
     /// The To addresses.
     public let recipients: [EmailAddress]
-    /// The Cc addresses. They receive the email, but no `Cc` header is written; see `RequestEncoder`.
+    /// The Cc addresses. They receive the email and appear in the `Cc` header.
     public let copied: [EmailAddress]
     /// The Bcc addresses. They receive the email and, as Bcc should be, aren't listed in its headers.
     public let blindCopied: [EmailAddress]
@@ -65,8 +65,11 @@ public struct Email: Identifiable, Sendable {
         self.id = id
     }
 
-    /// Everyone who receives the email: To, then Cc, then Bcc.
-    var allRecipients: [EmailAddress] { recipients + copied + blindCopied }
+    /// Everyone who receives the email once: To, then Cc, then Bcc.
+    var allRecipients: [EmailAddress] {
+        var seen: Set<String> = []
+        return (recipients + copied + blindCopied).filter { seen.insert($0.value).inserted }
+    }
 
     // MARK: Identifiable
     /// The email's identity, also the source of the unique part of the ``messageID``.

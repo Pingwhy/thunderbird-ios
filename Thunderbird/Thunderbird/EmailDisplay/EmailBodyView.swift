@@ -8,21 +8,31 @@ import Core
 
 /// A scrolling rich-text view of an email's body, either read-only or editable for composing.
 ///
-/// When `editable` is `true`, the view shows a `ComposeHeaderView` above the editor and a formatting toolbar above the
-/// keyboard. Tapped links open through the environment's `openURL`.
-///
-/// - Important: The editor's content is replaced in `onAppear` with `email?.body?.html()`, or an empty string if
-///   there is no email, so the initial `html` value is never displayed. `ReadEmailView` passes only `html`, so it
-///   currently shows a blank body for sample emails.
-// TODO: Revise default value and update sample email bodies for preview purposes. Ticket #599
+/// When `editable` is `true`, the view can show a `ComposeHeaderView` above the editor and a formatting toolbar above
+/// the keyboard. Tapped links open through the environment's `openURL`.
 struct EmailBodyView: View {
     @Environment(\.openURL) private var openURL: OpenURLAction
-    @State var html = String.sampleHTML
+    @Binding var html: String
     @State private var selection = ""
     @State private var textAttributes = TextAttributes()
     @FocusState private var keyboardShown: Bool
-    @State var email: Email?
+    let email: Email?
     let editable: Bool
+    let showHeader: Bool
+
+    init(html: Binding<String> = .constant(""), email: Email? = nil, editable: Bool, showHeader: Bool = true) {
+        _html = html
+        self.email = email
+        self.editable = editable
+        self.showHeader = showHeader
+    }
+
+    init(html: String, editable: Bool) {
+        _html = .constant(html)
+        email = nil
+        self.editable = editable
+        showHeader = false
+    }
 
     /// Keyboard focus, which ignores changes when the view isn't `editable`.
     var focusBinding: Binding<Bool> {
@@ -41,7 +51,7 @@ struct EmailBodyView: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             ScrollView {
-                if (editable) {
+                if editable && showHeader {
                     ComposeHeaderView(email: email)
                 }
                 RichHTMLEditor(html: $html, selection: $selection, editable: editable, textAttributes: textAttributes)
@@ -63,7 +73,9 @@ struct EmailBodyView: View {
             }
         }
         .onAppear {
-            html = email?.body?.html() ?? ""
+            if let messageHTML = email?.body?.html(), !messageHTML.isEmpty {
+                html = messageHTML
+            }
         }
     }
 }

@@ -7,40 +7,40 @@ import Foundation
 import Testing
 
 struct BodyTests {
-    @Test(arguments: mocks.map { $0.uuid }) func headers(_ uuid: String) throws {
+    @Test(arguments: mocks) func headers(_ uuid: String) throws {
         let data: Data = try .mock(uuid)
         let body: Body = try Body(data)
 
         switch uuid {
-        case "2EA571DD":
+        case "fictional-01":
             #expect(
                 body.headers == [
-                    try! Header(.contentType, "multipart/alternative; boundary=\"-=Part.d96da9.c8ced2f941b41333.19beaf8523d.267666a9a62272b=-\""),
+                    try! Header(.contentType, "multipart/alternative; boundary=\"Thunderbird-Test-Alternative-01\""),
                     .mimeVersion
                 ])
-        case "1759430F":
+        case "fictional-11":
             #expect(
                 body.headers == [
                     try! Header(.contentTransferEncoding, "8bit"),
-                    try! Header(.contentType, "multipart/alternative; boundary=\"_----------=_17617196041979919223967\""),
+                    try! Header(.contentType, "multipart/alternative; boundary=\"Thunderbird-Test-Alternative-11\""),
                     .mimeVersion
                 ])
-        case "89526045":
+        case "fictional-08":
             #expect(
                 body.headers == [
-                    try! Header(.contentType, "multipart/alternative; boundary=\"----=_Part_15950895_843396275.1764942606546\""),
+                    try! Header(.contentType, "multipart/alternative; boundary=\"Thunderbird-Test-Alternative-08\""),
                     .mimeVersion
                 ])
-        case "BFA06D93":
+        case "fictional-07":
             #expect(
                 body.headers == [
-                    try! Header(.contentType, "multipart/alternative; boundary=\"b1_dd99cd789bcc10ebb82bcc39304a9664\""),
+                    try! Header(.contentType, "multipart/alternative; boundary=\"Thunderbird-Test-Alternative-07\""),
                     .mimeVersion
                 ])
-        case "F02140B7":
+        case "fictional-06":
             #expect(
                 body.headers == [
-                    try! Header(.contentType, "multipart/alternative; boundary=\"MULTIPART-MIXED-BOUNDARY\""),
+                    try! Header(.contentType, "multipart/alternative; boundary=\"Thunderbird-Test-Alternative-06\""),
                     .mimeVersion
                 ])
         default:
@@ -48,31 +48,31 @@ struct BodyTests {
         }
     }
 
-    @Test(arguments: mocks.map { $0.uuid }) func descriptionInit(_ uuid: String) throws {
+    @Test(arguments: mocks) func descriptionInit(_ uuid: String) throws {
         let body: Body = try Body(.mock(uuid))
         switch uuid {
-        case "2EA571DD":
-            #expect(body.contentType == .multipart(.alternative, try! Boundary("-=Part.d96da9.c8ced2f941b41333.19beaf8523d.267666a9a62272b=-")))
+        case "fictional-01":
+            #expect(body.contentType == .multipart(.alternative, try! Boundary("Thunderbird-Test-Alternative-01")))
             #expect(body.contentTransferEncoding == nil)
             #expect(try body.part.parts.first?.contentType == .text(.html, .utf8))
             #expect(try body.part.parts.count == 1)
-        case "1759430F":
-            #expect(body.contentType == .multipart(.alternative, try! Boundary("_----------=_17617196041979919223967")))
+        case "fictional-11":
+            #expect(body.contentType == .multipart(.alternative, try! Boundary("Thunderbird-Test-Alternative-11")))
             #expect(body.contentTransferEncoding == .data)
             #expect(try body.part.parts.first?.contentType == .text(.plain, .utf8))
             #expect(try body.part.parts.count == 2)
-        case "89526045":
-            #expect(body.contentType == .multipart(.alternative, try! Boundary("----=_Part_15950895_843396275.1764942606546")))
+        case "fictional-08":
+            #expect(body.contentType == .multipart(.alternative, try! Boundary("Thunderbird-Test-Alternative-08")))
             #expect(body.contentTransferEncoding == nil)
             #expect(try body.part.parts.first?.contentType == .text(.html, .iso8859))
             #expect(try body.part.parts.count == 1)
-        case "BFA06D93":
-            #expect(body.contentType == .multipart(.alternative, try! Boundary("b1_dd99cd789bcc10ebb82bcc39304a9664")))
+        case "fictional-07":
+            #expect(body.contentType == .multipart(.alternative, try! Boundary("Thunderbird-Test-Alternative-07")))
             #expect(body.contentTransferEncoding == nil)
             #expect(try body.part.parts.first?.contentType == .text(.plain, .utf8))
             #expect(try body.part.parts.count == 2)
-        case "F02140B7":
-            #expect(body.contentType == .multipart(.alternative, try! Boundary("MULTIPART-MIXED-BOUNDARY")))
+        case "fictional-06":
+            #expect(body.contentType == .multipart(.alternative, try! Boundary("Thunderbird-Test-Alternative-06")))
             #expect(body.contentTransferEncoding == nil)
             #expect(try body.part.parts.first?.contentType == .text(.html, .utf8))
             #expect(try body.part.parts.count == 2)
@@ -82,8 +82,11 @@ struct BodyTests {
     }
 
     // MARK: RawRepresentable
-    @Test(arguments: mocks) func rawValue(_ mock: Mock) throws {
-        #expect(try Body(try .mock(mock.uuid)).rawValue.count == mock.bytes)
+    @Test(arguments: mocks) func rawValue(_ uuid: String) throws {
+        let body: Body = try Body(.mock(uuid))
+        let rawValue: Data = body.rawValue
+        #expect(!rawValue.isEmpty)
+        #expect(try Body(rawValue).part.data == body.part.data)
     }
 }
 
@@ -94,7 +97,7 @@ extension BodyTests {
         #expect(Body.empty.contentType == .text(.plain, .ascii))
     }
 
-    @Test(arguments: mocks.map { $0.uuid }) func isEmpty(_ uuid: String) throws {
+    @Test(arguments: mocks) func isEmpty(_ uuid: String) throws {
         #expect(try Body(try .mock(uuid)).isEmpty == false)
         #expect(Body.empty.isEmpty == true)
     }
@@ -106,23 +109,21 @@ private extension Data {
     }
 }
 
-typealias Mock = (uuid: String, bytes: Int)
-
 // Short UUID strings correspond to `mime-body`-prefixed `.eml` file in test `Resources`
-private let mocks: [Mock] = [
-    ("2EA571DD", 4822),
-    ("976C6A94", 30905),
-    ("86925F24", 7800),
-    ("7A690F43", 1733),
-    ("60EB5CAE", 6115),
-    ("F02140B7", 89986),
-    ("BFA06D93", 69543),
-    ("89526045", 8795),
-    ("E18BEE81", 21153),
-    ("2874E3C9", 106182),
-    ("1759430F", 20589),
-    ("E1FA0690", 148684),
-    ("CFD4D3A3", 591664)
+private let mocks: [String] = [
+    "fictional-01",
+    "fictional-02",
+    "fictional-03",
+    "fictional-04",
+    "fictional-05",
+    "fictional-06",
+    "fictional-07",
+    "fictional-08",
+    "fictional-09",
+    "fictional-10",
+    "fictional-11",
+    "fictional-12",
+    "fictional-13"
 ]
 
 extension BodyTests {

@@ -1,0 +1,17 @@
+Content-Transfer-Encoding: 8bit
+Content-Type: multipart/alternative; boundary="Thunderbird-Test-Alternative-11"
+MIME-Version: 1.0
+
+--Thunderbird-Test-Alternative-11
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+Hello from Mira Example. This fictional message tests plain text, punctu=
+ation: !? & < >, and Unicode: caf=C3=A9, =C3=A5=C3=A4=C3=B6, =E6=97=A5=
+=E6=9C=AC=E8=AA=9E, =F0=9F=98=80.
+--Thunderbird-Test-Alternative-11
+Content-Type: text/markdown; charset=US-ASCII
+Content-Transfer-Encoding: 7bit
+
+This second alternative is synthetic markdown: # Sample and `code`.
+--Thunderbird-Test-Alternative-11--

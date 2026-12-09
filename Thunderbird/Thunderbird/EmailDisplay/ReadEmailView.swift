@@ -34,6 +34,7 @@ struct ReadEmailView: View {
 
     @State private var isRefreshing: Bool = false
     @State private var email: Email?
+    @State private var error: Error?
     private let account: Account?
     private let tempEmail: TempEmail?
 
@@ -43,19 +44,40 @@ struct ReadEmailView: View {
             let email
         else { return }
         isRefreshing = true
-        self.email = (try? await account.email(email)) ?? email
-        isRefreshing = false
+        defer { isRefreshing = false }
+        do {
+            self.email = try await account.email(email)
+            error = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            self.error = AccountError(error) ?? error
+        }
+    }
+
+    /// Builds readable HTML for plain-text messages without interpreting their text as markup.
+    private func htmlBody(for email: Email) -> String {
+        if let html = email.body?.html(), !html.isEmpty {
+            return html
+        }
+        guard let text = email.body?.text else { return "" }
+        let escaped = text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        return "<html><body><pre style=\"white-space: pre-wrap;\">\(escaped)</pre></body></html>"
     }
 
     var body: some View {
         if let email {
             VStack {
-                WebView(htmlString: email.body?.html() ?? "")
+                WebView(htmlString: htmlBody(for: email))
                     .ignoresSafeArea()
             }
             .task {
                 await refresh()
             }
+            .error($error)
         } else if let tempEmail {
             VStack(alignment: .leading, spacing: 20) {
                 HStack {

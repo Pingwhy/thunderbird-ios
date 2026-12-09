@@ -32,9 +32,9 @@ struct ContentTypeTests {
 
     @Test func descriptionInit() throws {
         #expect(try ContentType("application/zip") == .application("zip"))
-        #expect(try ContentType("multipart/alternative; boundary=\"_----------=_17617196041979919223967\"") == .multipart(.alternative, try! Boundary("_----------=_17617196041979919223967")))
-        #expect(try ContentType("multipart/mixed;\nboundary=\"----=_Part_15950895_843396275.1764942606546\"") == .multipart(.mixed, try! Boundary("----=_Part_15950895_843396275.1764942606546")))
-        #expect(try ContentType("multipart/related;\nboundary=\"b1_dd99cd789bcc10ebb82bcc39304a9664\"") == .multipart(.related, try! Boundary("b1_dd99cd789bcc10ebb82bcc39304a9664")))
+        #expect(try ContentType("multipart/alternative; boundary=\"Thunderbird-Test-Alternative-11\"") == .multipart(.alternative, try! Boundary("Thunderbird-Test-Alternative-11")))
+        #expect(try ContentType("multipart/mixed;\nboundary=\"Thunderbird-Test-Mixed-08\"") == .multipart(.mixed, try! Boundary("Thunderbird-Test-Mixed-08")))
+        #expect(try ContentType("multipart/related;\nboundary=\"Thunderbird-Test-Related-07\"") == .multipart(.related, try! Boundary("Thunderbird-Test-Related-07")))
         #expect(throws: MIMEError.self) {
             try ContentType("multipart/related")
         }

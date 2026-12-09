@@ -1,9 +1,11 @@
 # macOS and Xcode
 .DS_Store
 xcuserdata
+*.xcuserstate
 Package.resolved
 .swiftpm
 .build/
+DerivedData/
 
 # Ruby/Bundler
 fastlane/.bundle/
@@ -15,3 +17,28 @@ book/
 
 # Fluidattacks scanner
 fluidscan-results.sarif
+
+# Local credentials, account state, signing material, and logs
+**/.env
+**/.env.*
+!**/.env.example
+**/.auth/
+**/.local/
+**/*.log
+**/*.log.*
+**/*.sqlite
+**/*.sqlite-*
+**/*.db
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*.p8
+**/*.mobileprovision
+**/*.provisionprofile
+**/credentials*.json
+**/*credentials*.json
+**/client_secret*.json
+**/token*.json
+**/*token*.json
+**/account-data*.json

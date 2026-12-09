@@ -19,11 +19,11 @@ enum Request {
     case startTLS
     /// `AUTH LOGIN`, which starts signing in with a user name and password.
     ///
-    /// - Important: It's the only sign-in method, so accounts that use OAuth2, which need `XOAUTH2` or `OAUTHBEARER`,
-    ///   can't send. The Account module also refuses OAuth2 for SMTP.
-    // TODO: Support `XOAUTH2` or `OAUTHBEARER`, and `AUTH PLAIN`, choosing from the methods the server lists after
-    // `EHLO`.
     case authLogin
+    /// `AUTH XOAUTH2` with a base64-encoded user and bearer token.
+    case authXOAuth2(user: String, token: String)
+    /// Empty response to an OAuth challenge that reports an authentication failure.
+    case authContinuation
     /// The user name for `AUTH LOGIN`, written as base64.
     case authUser(String)
     /// The password for `AUTH LOGIN`, written as base64.
@@ -48,7 +48,7 @@ struct RequestEncoder: MessageToByteEncoder {
 
     /// Write one command.
     ///
-    /// For ``Request/transferData(_:)`` the email is written as `From`, `To`, `Date`, `Message-ID` and `Subject`
+    /// For ``Request/transferData(_:)`` the email is written as `From`, `To`, optional `Cc`, `Date`, `Message-ID` and `Subject`
     /// headers, then the body's own headers and content, then the line with a single `.`. The `To` addresses are
     /// separated with commas, as [RFC 5322](https://www.rfc-editor.org/rfc/rfc5322#section-3.4) requires. Body lines
     /// that start with `.` are sent with an extra `.`
@@ -59,14 +59,13 @@ struct RequestEncoder: MessageToByteEncoder {
     ///   - data: The command to write.
     ///   - out: The buffer to write it to.
     /// - Important: Several things about the email text don't follow the standards yet:
-    ///   - Cc addresses receive the email, but no `Cc` header is written, so nobody can see who was copied.
     ///   - Names and subjects that aren't ASCII are written as raw UTF-8, not as
     ///     [RFC 2047](https://www.rfc-editor.org/rfc/rfc2047) encoded words.
-    ///   - A line break in the subject starts a new header.
+    ///   - A line break in a display name can start a new header.
     ///   - There is no `MIME-Version` header for a single-part body.
     ///   - The `Date` header follows the device's locale and calendar (#626).
-    // TODO: Write a `Cc` header (#642), encode non-ASCII names and the subject with `headerEncoded()` (#643), remove
-    // line breaks from header values (#644), and always write `MIME-Version`.
+    // TODO: Encode non-ASCII names and the subject with `headerEncoded()` (#643), remove line breaks from header values
+    // (#644), and always write `MIME-Version`.
     func encode(data: OutboundIn, out: inout ByteBuffer) throws {
         switch data {
         case .hello(let hostname):
@@ -75,6 +74,12 @@ struct RequestEncoder: MessageToByteEncoder {
             out.writeString("STARTTLS")
         case .authLogin:
             out.writeString("AUTH LOGIN")
+        case .authXOAuth2(let user, let token):
+            let payload: String = "user=\(user)\u{1}auth=Bearer \(token)\u{1}\u{1}"
+            out.writeString("AUTH XOAUTH2 ")
+            out.writeBytes((payload.data(using: .utf8) ?? Data()).base64EncodedData())
+        case .authContinuation:
+            break
         case .authUser(let value), .authPassword(let value):
             out.writeBytes((value.data(using: .utf8) ?? Data()).base64EncodedData())
         case .mailFrom(let emailAddress):
@@ -84,11 +89,14 @@ struct RequestEncoder: MessageToByteEncoder {
         case .data:
             out.writeString("DATA")
         case .transferData(let email):
-            out.writeString("From: \(email.sender)\(crlf)")
-            out.writeString("To: \(email.recipients.map { $0.description }.joined(separator: ", "))\(crlf)")
+            out.writeString("From: \(headerValue(email.sender.description))\(crlf)")
+            out.writeString("To: \(headerValue(email.recipients.map { $0.description }.joined(separator: ", ")))\(crlf)")
+            if !email.copied.isEmpty {
+                out.writeString("Cc: \(headerValue(email.copied.map { $0.description }.joined(separator: ", ")))\(crlf)")
+            }
             out.writeString("Date: \(email.date.rfc822Format())\(crlf)")
             out.writeString("Message-ID: \(email.messageID)\(crlf)")
-            out.writeString("Subject: \(email.subject)\(crlf)")
+            out.writeString("Subject: \(headerValue(email.subject))\(crlf)")
             out.writeBytes(email.body.rawValue.dotStuffed())
             out.writeString("\(crlf).")
         case .quit:
@@ -96,6 +104,11 @@ struct RequestEncoder: MessageToByteEncoder {
         }
         out.writeString(crlf)
     }
+}
+
+/// Prevent user supplied header content from creating additional message headers.
+private func headerValue(_ value: String) -> String {
+    value.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ")
 }
 
 /// Extends `Data` with functions for resolving specific sequences that terminate emails.

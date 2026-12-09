@@ -6,29 +6,15 @@ import EmailAddress
 import NIOCore
 import NIOSSL
 
-/// Runs one SMTP session for one email and one recipient, sending each command when the reply to the previous one
-/// arrives.
+/// Runs one SMTP transaction, sending each command when the reply to the previous one arrives.
 ///
-/// The steps are: wait for the greeting, `EHLO`, then `STARTTLS` and adding a TLS handler if the server uses STARTTLS,
-/// `AUTH LOGIN` with the user name and password, `MAIL FROM`, `RCPT TO`, `DATA`, the email, and `QUIT`. `done`
-/// succeeds after the reply to `QUIT`, or fails with the first error.
-///
-/// - Important: Known problems:
-///   - With ``ConnectionSecurity/tls`` (implicit TLS, usually port 465), the TLS comes from Network.framework, but
-///     signing in waits for an `NIOSSLClientHandler` in the pipeline, which isn't there. So the send fails with
-///     `ChannelPipelineError.notFound` right after `EHLO`, before signing in. (The Account module also refuses `.tls`
-///     for SMTP.)
-///   - Two `fatalError` calls crash the app on unexpected server behavior: a reply while the TLS handler is being
-///     added, and a positive reply after an error was already recorded.
-///   - Any 2xx or 3xx reply moves on to the next step; the code isn't checked against the one the step expects.
-///   - With ``ConnectionSecurity/none``, the user name and password are sent unencrypted.
-// TODO: Make implicit TLS work: don't require `NIOSSLClientHandler` when the connection's TLS comes from
-// Network.framework (#638).
-// TODO: Fail `done` instead of calling `fatalError` (#647), and check each reply code against the step.
+/// The steps are: wait for the greeting, `EHLO`, optionally `STARTTLS`, authenticate using the configured method,
+/// then send `MAIL FROM`, `RCPT TO` for every recipient, `DATA`, and `QUIT`. `DATA` is sent only after every recipient
+/// is accepted. `done` succeeds after the reply to `QUIT`, or fails with the first error.
 final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
     let email: Email
-    /// The one recipient this session sends to.
-    let recipient: EmailAddress
+    /// Unique To, Cc and Bcc recipients, all of which must be accepted before DATA.
+    let recipients: [EmailAddress]
     /// The server, its security setting and the credentials.
     let server: Server
 
@@ -36,19 +22,21 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
     ///
     /// - Parameters:
     ///   - email: The email to send.
-    ///   - recipient: The address for `RCPT TO`. If it's `nil`, the first To address is used.
+    ///   - recipients: The unique addresses for `RCPT TO`.
     ///   - server: The server and credentials.
     ///   - done: Succeeds when the server accepts `QUIT`, or fails with the first error. If the recipient's address is
     ///     empty, it fails at once with ``SMTPError/emailRecipientNotFound``.
-    init(_ email: Email, recipient: EmailAddress?, server: Server, done: EventLoopPromise<Void>) {
+    init(_ email: Email, recipients: [EmailAddress], server: Server, done: EventLoopPromise<Void>) {
         self.email = email
-        self.recipient = recipient ?? email.recipients.first ?? ""
+        self.recipients = recipients
         self.server = server
         self.done = done
-        if self.recipient.value.isEmpty {
+        if recipients.isEmpty || recipients.contains(where: { $0.value.isEmpty }) {
             expect = .error(SMTPError.emailRecipientNotFound)
         }
     }
+
+    private var recipientIndex: Int = 0
 
     /// The reply the handler is waiting for, which decides the next command.
     private enum Expect {
@@ -57,6 +45,8 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
         case okForStartTLS
         case tlsHandlerToBeAdded
         case okForAuthBegin
+        case okAfterOAuth
+        case okAfterOAuthChallenge
         case okAfterUsername
         case okAfterPassword
         case okAfterMailFrom
@@ -84,31 +74,48 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
         context.writeAndFlush(wrapOutboundOut(command)).cascadeFailure(to: done)
     }
 
-    /// Start `AUTH LOGIN`, after checking for an `NIOSSLClientHandler` when the server uses STARTTLS or SSL/TLS.
+    /// Require the reply code for the current SMTP command before continuing.
+    private func require(_ code: Int, _ accepted: Set<Int>, text: String) -> Bool {
+        guard accepted.contains(code) else {
+            expect = .error(SMTPError.response("Unexpected SMTP response: \(code) \(text)"))
+            return false
+        }
+        return true
+    }
+
+    /// Start the configured authentication method after transport encryption is ready.
     ///
     /// Uses and then clears the context saved in `context`. The check succeeds right away when it runs on the event
     /// loop, which it always does here.
-    private func sendAuthLogin() {
+    private func sendAuthentication() {
         @Sendable func send() {
             guard let context else { return }
-            self.send(context: context, command: .authLogin)
-            expect = .okForAuthBegin
+            switch server.authenticationMethod {
+            case .none:
+                self.send(context: context, command: .mailFrom(email.sender))
+                expect = .okAfterMailFrom
+            case .login:
+                self.send(context: context, command: .authLogin)
+                expect = .okForAuthBegin
+            case .xoauth2:
+                self.send(context: context, command: .authXOAuth2(user: server.username, token: server.password))
+                expect = .okAfterOAuth
+            }
         }
 
         switch server.connectionSecurity {
-        case .startTLS, .tls:
+        case .startTLS:
             if let context {
                 context.channel.pipeline.handler(type: NIOSSLClientHandler.self).map { _ in
                     send()  // SSL handler present in pipeline
                 }.whenFailure { error in
-                    guard self.server.connectionSecurity == .tls else { return }
                     self.expect = .error(error)
                 }
             } else {
                 expect = .error(SMTPError.requiredTLSNotConfigured)
             }
-        case .none:
-            send()  // Authenticate in plain text
+        case .tls, .none:
+            send()  // `.tls` is provided by Network.framework during bootstrap
         }
         self.context = nil
     }
@@ -121,22 +128,29 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         switch unwrapInboundIn(data) {
         case .error(let error):
-            expect = .error(SMTPError.response(error))
-        case .ok:
+            if case .okAfterRecipient = expect, recipients.indices.contains(recipientIndex) {
+                expect = .error(SMTPError.response("Recipient \(recipients[recipientIndex].value) rejected: \(error)"))
+            } else {
+                expect = .error(SMTPError.response(error))
+            }
+        case .ok(let code, let text):
             switch expect {
             case .initialMessageFromServer:
+                guard require(code, [220], text: text) else { break }
                 send(context: context, command: .hello(server.hostname))
                 expect = .okForHello
             case .okForHello:
+                guard require(code, [250], text: text) else { break }
                 switch server.connectionSecurity {
                 case .startTLS:
                     send(context: context, command: .startTLS)
                     expect = .okForStartTLS
                 case .tls, .none:
                     self.context = context
-                    sendAuthLogin()
+                    sendAuthentication()
                 }
             case .okForStartTLS:
+                guard require(code, [220], text: text) else { break }
                 expect = .tlsHandlerToBeAdded
                 self.context = context
                 context.channel.eventLoop.makeCompletedFuture {
@@ -151,7 +165,7 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
                         case .failure(let error):
                             self.expect = .error(error)
                         case .success:
-                            self.sendAuthLogin()
+                            self.sendAuthentication()
                         }
                         break
                     default:
@@ -159,34 +173,61 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
                     }
                 }
             case .tlsHandlerToBeAdded:
-                fatalError("SMTP.SendHandler.channelRead(context:data:) before TLS handler added to pipeline")
+                expect = .error(SMTPError.response("Unexpected SMTP reply while enabling TLS"))
             case .okForAuthBegin:
+                guard require(code, [334], text: text) else { break }
                 send(context: context, command: .authUser(server.username))
                 expect = .okAfterUsername
+            case .okAfterOAuth:
+                if code == 334 {
+                    send(context: context, command: .authContinuation)
+                    expect = .okAfterOAuthChallenge
+                } else if code == 235 {
+                    send(context: context, command: .mailFrom(email.sender))
+                    expect = .okAfterMailFrom
+                } else {
+                    expect = .error(SMTPError.response("Unexpected OAuth authentication response: \(code) \(text)"))
+                }
+            case .okAfterOAuthChallenge:
+                expect = .error(SMTPError.response("Unexpected OAuth challenge response: \(code) \(text)"))
             case .okAfterUsername:
+                guard require(code, [334], text: text) else { break }
                 send(context: context, command: .authPassword(server.password))
                 expect = .okAfterPassword
             case .okAfterPassword:
+                guard require(code, [235], text: text) else { break }
                 send(context: context, command: .mailFrom(email.sender))
                 expect = .okAfterMailFrom
             case .okAfterMailFrom:
-                send(context: context, command: .recipient(recipient))
+                guard require(code, [250], text: text) else { break }
+                send(context: context, command: .recipient(recipients[recipientIndex]))
                 expect = .okAfterRecipient
             case .okAfterRecipient:
-                send(context: context, command: .data)
-                expect = .okAfterData
+                guard require(code, [250, 251, 252], text: text) else { break }
+                recipientIndex += 1
+                if recipientIndex < recipients.count {
+                    send(context: context, command: .recipient(recipients[recipientIndex]))
+                    expect = .okAfterRecipient
+                } else {
+                    send(context: context, command: .data)
+                    expect = .okAfterData
+                }
             case .okAfterData:
+                guard require(code, [354], text: text) else { break }
                 send(context: context, command: .transferData(email))
                 expect = .okAfterTransferData
             case .okAfterTransferData:
+                guard require(code, [250], text: text) else { break }
                 send(context: context, command: .quit)
                 expect = .okAfterQuit
             case .okAfterQuit:
+                guard require(code, [221], text: text) else { break }
                 done.succeed()
                 context.close(promise: nil)
                 expect = .nothing
-            case .error(let error):
-                fatalError("SMTP.SendHandler.channelRead(context:data:) after error: \(error)")
+            case .error:
+                // Keep the first failure and avoid crashing if the server sends more data while the channel closes.
+                break
             case .nothing:
                 break
             }

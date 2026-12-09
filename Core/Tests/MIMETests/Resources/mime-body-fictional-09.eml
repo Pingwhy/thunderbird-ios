@@ -1,0 +1,16 @@
+Content-Type: multipart/alternative; boundary="Thunderbird-Test-Alternative-09"
+MIME-Version: 1.0
+
+--Thunderbird-Test-Alternative-09
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: base64
+
+S2FpIEV4YW1wbGUgdGVzdHMgYmFzZTY0IHBsYWluIHRleHQgd2l0aCBjYWbDqSwgw7EsIGFuZCBw
+dW5jdHVhdGlvbi4=
+--Thunderbird-Test-Alternative-09
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+<p>Kai Example tests quoted-printable HTML: <i>caf=C3=A9</i> &amp; flags=
+ =E2=9A=91.</p>
+--Thunderbird-Test-Alternative-09--

@@ -1,0 +1,19 @@
+Content-Type: multipart/alternative; boundary="Thunderbird-Test-Alternative-06"
+MIME-Version: 1.0
+
+--Thunderbird-Test-Alternative-06
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: base64
+
+PGh0bWw+PGJvZHk+PGgxPkhlbGxvIGZyb20gVG92ZSBTYW1wbGU8L2gxPjxwPkZpY3Rpb25hbCBI
+VE1MIGZpeHR1cmU6IGNhZsOpLCDDpcOkw7YsIDxzdHJvbmc+Ym9sZDwvc3Ryb25nPiwgJmFtcDsg
+c3BlY2lhbCBjaGFyYWN0ZXJzIPCfmIAuPC9wPjwvYm9keT48L2h0bWw+
+--Thunderbird-Test-Alternative-06
+Content-Type: image/png
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="sample-image.png"
+Content-ID: <sample-image@x.invalid>
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l0sA
+AAAASUVORK5CYII=
+--Thunderbird-Test-Alternative-06--

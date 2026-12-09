@@ -12,9 +12,10 @@ import OSLog
 
 /// Configure `SMTPClient` with a single ``Server`` and send ``Email``.
 ///
-/// Every recipient of an email gets their own connection and their own copy: connect, greet with `EHLO`, upgrade with
-/// `STARTTLS` when the server uses it, sign in with `AUTH LOGIN`, then `MAIL FROM`, one `RCPT TO`, `DATA` and `QUIT`.
-/// `SendHandler` runs those steps. The connections use a one-thread Network.framework event loop group that the
+/// Every email uses one connection and one transaction: connect, greet with `EHLO`, upgrade with `STARTTLS` when the
+/// server uses it, authenticate using the configured method, then `MAIL FROM`, one `RCPT TO` per unique recipient,
+/// `DATA` and `QUIT`.
+/// `SendHandler` runs those steps. The client uses a one-thread Network.framework event loop group that the
 /// client creates.
 ///
 /// ## Example
@@ -31,12 +32,10 @@ import OSLog
 ///     subject: "Hello",
 ///     body: try Body(part: Part(data: "Hello".data(using: .ascii)!, contentType: .text(.plain, .ascii)))
 /// )
-/// try await client.send(email)  // One session per recipient; throws an SMTPError if one fails
+/// try await client.send(email)  // One session for all recipients
 /// ```
 ///
-/// - Important: Nothing in the app sends mail with this client yet. The account connection test creates a client but
-///   doesn't connect or send, so it reports success without checking the server.
-// TODO: The event loop group is never shut down, so each client keeps its thread. Shut it down when the client is done.
+/// Call ``shutdown()`` after sending to release the event-loop thread.
 public struct SMTPClient {
     /// The server mail is sent through.
     public let server: Server
@@ -68,38 +67,42 @@ public struct SMTPClient {
 
     /// Send an email to everyone it's addressed to.
     ///
-    /// Each recipient, whether To, Cc or Bcc, gets a separate connection and a separate copy, in that order.
+    /// To, Cc and Bcc recipients are combined and deduplicated. All must be accepted before the message body is sent.
     ///
     /// - Parameter email: The email to send.
-    /// - Throws: An ``SMTPError`` from the first recipient that fails. Recipients before it already have the email.
-    /// - Important: An email with no recipients returns without error and without sending anything.
-    // TODO: Throw `SMTPError.emailRecipientNotFound` when there are no recipients, and send to all recipients in one
-    // session (one `RCPT TO` each) so a failure doesn't leave the email delivered to only some of them (#640, #645).
+    /// - Throws: An ``SMTPError`` if the connection, authentication or any recipient is rejected.
+    /// - Important: If any recipient is rejected, the session ends before `DATA` and no message body is sent.
     public func send(_ email: Email) async throws {
-        guard !email.allRecipients.isEmpty else {
-            throw SMTPError.emailRecipientNotFound  // Nothing would be sent
+        let recipients: [EmailAddress] = email.allRecipients
+        guard !recipients.isEmpty else {
+            throw SMTPError.emailRecipientNotFound
         }
-        for recipient in email.allRecipients {
-            try await send(email, to: recipient)
+        try await send(email, recipients: recipients)
+    }
+
+    /// Shut down the event loop after this client has finished sending.
+    public func shutdown() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            group.shutdownGracefully { _ in continuation.resume() }
         }
     }
 
-    /// Send an email to one recipient over a new connection.
+    /// Send an email to all recipients over a single connection and transaction.
     ///
     /// - Parameters:
     ///   - email: The email to send.
-    ///   - recipient: The address used in `RCPT TO`.
+    ///   - recipients: The unique addresses used in `RCPT TO`.
     /// - Throws: An ``SMTPError``. Errors that aren't SMTP errors, such as connection failures, become
     ///   ``SMTPError/response(_:)`` with their description.
     /// - Important: There's no timeout for the server's replies, so a server that stops responding leaves this
     ///   waiting forever.
     // TODO: Add a timeout for the whole session, and close the connection when it expires (#646).
-    func send(_ email: Email, to recipient: EmailAddress) async throws {
+    private func send(_ email: Email, recipients: [EmailAddress]) async throws {
         do {
             let done: EventLoopPromise<Void> = group.next().makePromise()
             let bootstrap: NIOClientTCPBootstrap = try .bootstrap(
                 email: email,
-                recipient: recipient,
+                recipients: recipients,
                 server: server,
                 group: group,
                 done: done
@@ -139,16 +142,16 @@ private extension NIOClientTCPBootstrap {
     ///
     /// - Parameters:
     ///   - email: The email to send.
-    ///   - recipient: The one recipient for this connection.
+    ///   - recipients: The unique recipients for this transaction.
     ///   - server: The server to connect to.
-    ///   - logger: The logger for ``LoggingHandler``. `send(_:to:)` doesn't pass one, so it is always `nil`.
+    ///   - logger: The logger for ``LoggingHandler``. `send(_:recipients:)` doesn't pass one, so it is always `nil`.
     ///   - group: The event loop group to connect on.
     ///   - done: Completed by ``SendHandler`` when the send succeeds or fails.
     /// - Throws: An error if the STARTTLS client provider can't be made.
     // TODO: Pass the client's logger through, or remove `LoggingHandler`; right now it never logs.
     static func bootstrap(
         email: Email,
-        recipient: EmailAddress,
+        recipients: [EmailAddress],
         server: Server,
         logger: Logger? = nil,
         group: EventLoopGroup,
@@ -180,7 +183,7 @@ private extension NIOClientTCPBootstrap {
                     MessageHandler(LineBasedFrameDecoder()),
                     ResponseHandler(),
                     ByteHandler(RequestEncoder()),
-                    SendHandler(email, recipient: recipient, server: server, done: done)
+                    SendHandler(email, recipients: recipients, server: server, done: done)
                 ]
             )
         }
