@@ -1,0 +1,106 @@
+# Manual, public-repository CI for Swift tests and an Appetize-ready iOS Simulator build.
+# No signing, secrets, deployment, or automatic trigger is configured.
+name: Free iOS CI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: free-ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  swift-tests:
+    name: Core Swift package tests
+    # Standard hosted macOS runners are free for public repositories.
+    if: github.event.repository.private == false
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select project Xcode version
+        uses: mobiledevops/xcode-select-version-action@7b50160de7c8bd6a8c4ee2c2e6b5ee0983886c0b # v1.1.0
+        with:
+          xcode-select-version: "26.4"
+
+      - name: Show toolchain versions
+        run: |
+          swift --version
+          xcodebuild -version
+
+      - name: Run Core Swift package tests
+        run: swift test --package-path Core
+
+  simulator-build:
+    name: Simulator build and tests
+    # This is a separate job so its result is visible independently of Swift tests.
+    if: github.event.repository.private == false
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Match thunderbird-ios' shippable-builds.yml Xcode version.
+      - name: Select project Xcode version
+        uses: mobiledevops/xcode-select-version-action@7b50160de7c8bd6a8c4ee2c2e6b5ee0983886c0b # v1.1.0
+        with:
+          xcode-select-version: "26.4"
+
+      - name: Ensure iOS Simulator runtime is installed
+        run: xcodebuild -downloadPlatform iOS
+
+      - name: Show selected Xcode and simulator SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcrun simctl list devices available
+
+      - name: Build ARM64 iOS Simulator app without signing
+        run: |
+          xcodebuild build \
+            -workspace Thunderbird.xcworkspace \
+            -scheme Thunderbird \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/ThunderbirdDerivedData" \
+            -arch arm64 \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package app for Appetize
+        run: |
+          APP_PATH="$RUNNER_TEMP/ThunderbirdDerivedData/Build/Products/Debug-iphonesimulator/Thunderbird.app"
+          ZIP_PATH="$RUNNER_TEMP/Thunderbird-Appetize.zip"
+          test -d "$APP_PATH"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$ZIP_PATH"
+          unzip -l "$ZIP_PATH"
+
+      - name: Upload Appetize package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Thunderbird-Appetize-iOS-Simulator
+          path: ${{ runner.temp }}/Thunderbird-Appetize.zip
+          if-no-files-found: error
+          retention-days: 1
+
+      # Kept separate from Core tests. The package is uploaded first, so it remains
+      # downloadable even if simulator test execution fails afterward.
+      - name: Run iOS Simulator tests
+        run: |
+          xcodebuild test \
+            -workspace Thunderbird.xcworkspace \
+            -scheme ThunderbirdTests \
+            -sdk iphonesimulator \
+            -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -derivedDataPath "$RUNNER_TEMP/ThunderbirdTestDerivedData" \
+            CODE_SIGNING_ALLOWED=NO
