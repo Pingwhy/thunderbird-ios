@@ -104,3 +104,40 @@ jobs:
             -destination 'platform=iOS Simulator,name=iPhone 17' \
             -derivedDataPath "$RUNNER_TEMP/ThunderbirdTestDerivedData" \
             CODE_SIGNING_ALLOWED=NO
+
+  iphoneos-build:
+    name: iPhoneOS device build (ARM64, unsigned)
+    # Cross-compile the real iPhone target on the standard Intel runner.
+    # This checks device SDK compatibility; it does not produce an installable,
+    # signed app or change the project's iPhone platform settings.
+    if: github.event.repository.private == false
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select project Xcode version
+        uses: mobiledevops/xcode-select-version-action@7b50160de7c8bd6a8c4ee2c2e6b5ee0983886c0b # v1.1.0
+        with:
+          xcode-select-version: "26.4"
+
+      - name: Show selected Xcode and iPhoneOS SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Build ARM64 iPhone app without signing
+        run: |
+          xcodebuild build \
+            -workspace Thunderbird.xcworkspace \
+            -scheme Thunderbird \
+            -configuration Debug \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ThunderbirdDeviceDerivedData" \
+            -arch arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
