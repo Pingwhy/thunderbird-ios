@@ -3,25 +3,21 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 @testable import Autoconfiguration
+import Foundation
 import Testing
 
 struct DNSResolverTests {
     @Test func completionGate_resumesOnlyOnceAcrossConcurrentCallbacks() async {
         let gate = CompletionGate()
-        let lock = NSLock()
-        var completions = 0
-        gate.install { _ in
-            lock.lock()
-            completions += 1
-            lock.unlock()
-        }
+        let completions = LockedCount()
+        gate.install { _ in completions.increment() }
         await withTaskGroup(of: Void.self) { group in
             for _ in 0..<100 {
                 group.addTask { gate.resolve(.failure(CancellationError())) }
             }
             await group.waitForAll()
         }
-        #expect(completions == 1)
+        #expect(completions.value == 1)
     }
 
     @Test func completionGate_deliversEarlierCancellationWhenContinuationIsInstalledLater() {
@@ -208,5 +204,22 @@ struct DNSResolverTests {
 
         // Assert
         #expect(actual > 0)
+    }
+}
+
+private final class LockedCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage = 0
+
+    func increment() {
+        lock.lock()
+        defer { lock.unlock() }
+        storage += 1
+    }
+
+    var value: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
     }
 }

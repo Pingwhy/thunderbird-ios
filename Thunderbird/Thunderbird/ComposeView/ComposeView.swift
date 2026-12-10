@@ -4,6 +4,7 @@
 
 import Account
 import Core
+import MIME
 import SwiftUI
 
 /// A compose screen whose draft remains available when validation or SMTP delivery fails.
@@ -11,9 +12,9 @@ struct ComposeView: View {
     init(email: Email? = nil) {
         _email = State(initialValue: email)
         _selectedSender = State(initialValue: UUID())
-        _to = State(initialValue: email?.to.map(\.description).joined(separator: ", ") ?? "")
-        _cc = State(initialValue: email?.cc.map(\.description).joined(separator: ", ") ?? "")
-        _bcc = State(initialValue: email?.bcc.map(\.description).joined(separator: ", ") ?? "")
+        _to = State(initialValue: formatAddresses(email?.to ?? []))
+        _cc = State(initialValue: formatAddresses(email?.cc ?? []))
+        _bcc = State(initialValue: formatAddresses(email?.bcc ?? []))
         _subject = State(initialValue: email?.subject ?? "")
         _bodyHTML = State(initialValue: email?.body?.html() ?? email?.body?.text.map { "<pre>\(htmlEscapedForCompose($0))</pre>" } ?? "")
     }
@@ -72,7 +73,7 @@ struct ComposeView: View {
 
         do {
             let server = try SMTP.Server(outgoingServer, authorization: account.authorization)
-            let body = try Body(part: Part(data: Data(bodyHTML.utf8), contentType: .text(.html, .utf8)))
+            let body = try MIME.Body(part: MIME.Part(data: Data(bodyHTML.utf8), contentType: .text(.html, .utf8)))
             let message = SMTP.Email(
                 sender: sender,
                 recipients: toAddresses,
@@ -163,6 +164,13 @@ private struct ComposeAlert: Identifiable {
     let title: String
     let message: String
     var dismissAfterAcknowledgement = false
+}
+
+private func formatAddresses(_ addresses: [EmailAddressProtocol]) -> String {
+    addresses
+        .flatMap { $0.addresses }
+        .map(\.description)
+        .joined(separator: ", ")
 }
 
 private func htmlEscapedForCompose(_ text: String) -> String {
