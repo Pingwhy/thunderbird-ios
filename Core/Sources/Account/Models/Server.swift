@@ -226,13 +226,24 @@ extension SMTP.Server {
             throw SMTPError.requiredTLSNotConfigured
         }
         self.init(
-            server.connectionSecurity,
+            SMTP.ConnectionSecurity(server.connectionSecurity),
             hostname: server.hostname,
             username: server.username,
             password: credential,
             port: server.port,
             authenticationMethod: method
         )
+    }
+}
+
+/// Extends `SMTP.ConnectionSecurity` to explicitly bridge generic account settings.
+private extension SMTP.ConnectionSecurity {
+    init(_ connectionSecurity: Server.ConnectionSecurity) {
+        switch connectionSecurity {
+        case .tls: self = .tls
+        case .startTLS: self = .startTLS
+        case .none: self = .none
+        }
     }
 }
 

@@ -10,5 +10,6 @@ struct SMTPErrorTests {
     // MARK: CustomStringConvertible
     @Test func description() {
         #expect(SMTPError.response("failure-description").description == "Response: failure-description")
+        #expect(SMTPError.authenticationExpired.description == "OAuth authentication expired")
     }
 }

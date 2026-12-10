@@ -23,6 +23,23 @@ struct SMTPAuthenticationTests {
         #expect(smtp.port == 587)
     }
 
+    @Test(arguments: [
+        (Server.ConnectionSecurity.none, SMTP.ConnectionSecurity.none),
+        (.startTLS, .startTLS),
+        (.tls, .tls)
+    ])
+    func connectionSecurityIsMappedExplicitly(accountSecurity: Server.ConnectionSecurity, smtpSecurity: SMTP.ConnectionSecurity) throws {
+        let server = Server(
+            .smtp,
+            connectionSecurity: accountSecurity,
+            authenticationType: .none,
+            hostname: "smtp.example.test"
+        )
+        let smtp = try SMTP.Server(server, authorization: .none)
+
+        #expect(smtp.connectionSecurity == smtpSecurity)
+    }
+
     @Test func oauthAuthorizationUsesXOAuth2() throws {
         let server = Server(
             .smtp,
@@ -60,6 +77,27 @@ struct SMTPAuthenticationTests {
 
         #expect(throws: SMTPError.authenticationExpired) {
             try SMTP.Server(server, authorization: authorization)
+        }
+    }
+
+    @Test func unauthenticatedServerMayUsePlaintextButAuthenticatedServerMayNot() throws {
+        let plaintextServer = Server(
+            .smtp,
+            connectionSecurity: .none,
+            authenticationType: .none,
+            hostname: "smtp.example.test"
+        )
+        #expect(try SMTP.Server(plaintextServer, authorization: .none).connectionSecurity == .none)
+
+        let authenticatedServer = Server(
+            .smtp,
+            connectionSecurity: .none,
+            authenticationType: .password,
+            username: "sender@example.test",
+            hostname: "smtp.example.test"
+        )
+        #expect(throws: SMTPError.requiredTLSNotConfigured) {
+            try SMTP.Server(authenticatedServer, authorization: .basic(user: "sender@example.test", password: "synthetic-password"))
         }
     }
 }

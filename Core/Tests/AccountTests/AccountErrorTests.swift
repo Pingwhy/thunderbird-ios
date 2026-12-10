@@ -13,6 +13,7 @@ struct AccountErrorTests {
         #expect(AccountError(JMAPError.underlying(URLError(.fileDoesNotExist))) == .jmap(.underlying(URLError(.fileDoesNotExist))))
         #expect(AccountError(MIMEError.characterSetNotFound) == .mime(.characterSetNotFound))
         #expect(AccountError(SMTPError.remoteConnectionClosed) == .smtp(.remoteConnectionClosed))
+        #expect(AccountError(SMTPError.authenticationExpired) == .smtp(.authenticationExpired))
         #expect(AccountError(URLError(.fileDoesNotExist)) == nil)
     }
 
