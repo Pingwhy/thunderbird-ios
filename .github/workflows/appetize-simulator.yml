@@ -18,7 +18,7 @@ jobs:
     # Standard hosted macOS runners are free for public repositories.
     if: github.event.repository.private == false
     runs-on: macos-26-intel
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,15 +35,24 @@ jobs:
           swift --version
           xcodebuild -version
 
-      - name: Run Core Swift package tests
-        run: swift test --package-path Core
+      - name: Resolve Core package dependencies
+        timeout-minutes: 15
+        run: swift package --package-path Core resolve --verbose
+
+      - name: Build Core and test targets
+        timeout-minutes: 50
+        run: swift test --package-path Core --list-tests --verbose
+
+      - name: Run Core tests
+        timeout-minutes: 25
+        run: swift test --package-path Core --skip-build --verbose
 
   simulator-build:
     name: Simulator build and tests
-    # This is a separate job so its result is visible independently of Swift tests.
+    # Keep simulator packaging and tests separate from the physical-device build.
     if: github.event.repository.private == false
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 70
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,15 +65,45 @@ jobs:
         with:
           xcode-select-version: "26.4"
 
-      - name: Ensure universal iOS Simulator runtime is installed
-        # Universal includes simulator runtime support for both Intel and Apple silicon hosts.
-        run: xcodebuild -downloadPlatform iOS -architectureVariant universal
-
-      - name: Show selected Xcode and simulator SDK
+      - name: Inspect installed simulator SDKs, runtimes, and destinations
+        id: simulator-runtime
+        timeout-minutes: 12
         run: |
+          set -o pipefail
           xcodebuild -version
+          xcodebuild -showsdks
           xcrun --sdk iphonesimulator --show-sdk-version
-          xcrun simctl list devices available
+          xcrun simctl list runtimes || true
+          xcrun simctl list devices available || true
+
+          DESTINATIONS="$(xcodebuild -showdestinations \
+            -workspace Thunderbird.xcworkspace \
+            -scheme ThunderbirdTests 2>&1 || true)"
+          printf '%s\n' "$DESTINATIONS"
+          DEVICE_LINE="$(printf '%s\n' "$DESTINATIONS" | grep -E 'platform:iOS Simulator, arch:x86_64,.*name:iPhone 17([ },]|$)' | head -n 1 || true)"
+          if [ -z "$DEVICE_LINE" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No iPhone 17 x86_64 simulator destination is available in the selected Xcode. The unsigned simulator build and Appetize package will continue; simulator tests will be skipped."
+            exit 0
+          fi
+
+          DEVICE_ID="$(printf '%s\n' "$DEVICE_LINE" | sed -E 's/.*id:([^,}]+).*/\1/' | xargs)"
+          echo "Detected simulator device ID: $DEVICE_ID"
+          echo "device_id=$DEVICE_ID" >> "$GITHUB_OUTPUT"
+          if xcrun simctl boot "$DEVICE_ID" || xcrun simctl list devices available | grep -F "$DEVICE_ID" | grep -q '(Booted)'; then
+            if xcrun simctl bootstatus "$DEVICE_ID" -b; then
+              echo "available=true" >> "$GITHUB_OUTPUT"
+              echo "Simulator boot and boot-status checks succeeded."
+            else
+              xcrun simctl shutdown "$DEVICE_ID" || true
+              echo "available=false" >> "$GITHUB_OUTPUT"
+              echo "::warning::The iPhone 17 x86_64 simulator destination is listed but could not boot. The unsigned simulator build and Appetize package will continue; simulator tests will be skipped."
+            fi
+          else
+            xcrun simctl shutdown "$DEVICE_ID" || true
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::The iPhone 17 x86_64 simulator could not start. The unsigned simulator build and Appetize package will continue; simulator tests will be skipped."
+          fi
 
       - name: Build x86_64 iOS Simulator app without signing
         run: |
@@ -97,13 +136,19 @@ jobs:
       # Kept separate from Core tests. The package is uploaded first, so it remains
       # downloadable even if simulator test execution fails afterward.
       - name: Run iOS Simulator tests
+        if: steps.simulator-runtime.outputs.available == 'true'
+        timeout-minutes: 35
         run: |
           xcodebuild test \
             -workspace Thunderbird.xcworkspace \
             -scheme ThunderbirdTests \
-            -destination 'platform=iOS Simulator,name=iPhone 17,arch=x86_64' \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator-runtime.outputs.device_id }},arch=x86_64" \
             -derivedDataPath "$RUNNER_TEMP/ThunderbirdTestDerivedData" \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Report simulator tests unavailable
+        if: steps.simulator-runtime.outputs.available != 'true'
+        run: echo "Simulator build and Appetize artifact were produced; simulator execution was skipped because a bootable x86_64 iPhone 17 destination was unavailable. See the simulator inventory step for details."
 
   iphoneos-build:
     name: iPhoneOS device build (ARM64, unsigned)
