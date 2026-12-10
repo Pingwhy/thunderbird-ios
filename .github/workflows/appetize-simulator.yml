@@ -69,41 +69,69 @@ jobs:
         id: simulator-runtime
         timeout-minutes: 12
         run: |
-          set -o pipefail
           xcodebuild -version
           xcodebuild -showsdks
           xcrun --sdk iphonesimulator --show-sdk-version
-          xcrun simctl list runtimes || true
-          xcrun simctl list devices available || true
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
 
-          DESTINATIONS="$(xcodebuild -showdestinations \
-            -workspace Thunderbird.xcworkspace \
-            -scheme ThunderbirdTests 2>&1 || true)"
-          printf '%s\n' "$DESTINATIONS"
-          DEVICE_LINE="$(printf '%s\n' "$DESTINATIONS" | grep -E 'platform:iOS Simulator, arch:x86_64,.*name:iPhone 17([ },]|$)' | head -n 1 || true)"
-          if [ -z "$DEVICE_LINE" ]; then
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::No iPhone 17 x86_64 simulator destination is available in the selected Xcode. The unsigned simulator build and Appetize package will continue; simulator tests will be skipped."
-            exit 0
-          fi
+          output = {"available": "false", "device_id": ""}
 
-          DEVICE_ID="$(printf '%s\n' "$DEVICE_LINE" | sed -E 's/.*id:([^,}]+).*/\1/' | xargs)"
-          echo "Detected simulator device ID: $DEVICE_ID"
-          echo "device_id=$DEVICE_ID" >> "$GITHUB_OUTPUT"
-          if xcrun simctl boot "$DEVICE_ID" || xcrun simctl list devices available | grep -F "$DEVICE_ID" | grep -q '(Booted)'; then
-            if xcrun simctl bootstatus "$DEVICE_ID" -b; then
-              echo "available=true" >> "$GITHUB_OUTPUT"
-              echo "Simulator boot and boot-status checks succeeded."
-            else
-              xcrun simctl shutdown "$DEVICE_ID" || true
-              echo "available=false" >> "$GITHUB_OUTPUT"
-              echo "::warning::The iPhone 17 x86_64 simulator destination is listed but could not boot. The unsigned simulator build and Appetize package will continue; simulator tests will be skipped."
-            fi
-          else
-            xcrun simctl shutdown "$DEVICE_ID" || true
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::The iPhone 17 x86_64 simulator could not start. The unsigned simulator build and Appetize package will continue; simulator tests will be skipped."
-          fi
+          def inspect(command, timeout):
+              print(f"$ {' '.join(command)}", flush=True)
+              try:
+                  result = subprocess.run(command, text=True, stdout=subprocess.PIPE,
+                                          stderr=subprocess.STDOUT, timeout=timeout)
+                  print(result.stdout, end="", flush=True)
+                  return result.returncode, result.stdout
+              except (FileNotFoundError, subprocess.TimeoutExpired) as error:
+                  print(f"Simulator diagnostic command failed: {error}", flush=True)
+                  return 124, str(error)
+
+          try:
+              inspect(["xcrun", "simctl", "list", "runtimes"], 30)
+              inspect(["xcrun", "simctl", "list", "devices", "available"], 30)
+
+              _, destinations = inspect([
+                  "xcodebuild", "-showdestinations", "-workspace",
+                  "Thunderbird.xcworkspace", "-scheme", "ThunderbirdTests"
+              ], 180)
+              device_id = None
+              for line in destinations.splitlines():
+                  if "platform:iOS Simulator" not in line or "arch:x86_64" not in line or "name:iPhone 17" not in line:
+                      continue
+                  match = re.search(r"id:([0-9A-Fa-f-]{36})", line)
+                  if match:
+                      device_id = match.group(1)
+                      break
+
+              if not device_id:
+                  print("::warning::No iPhone 17 x86_64 simulator destination is available. The unsigned simulator build and Appetize package will continue; simulator tests will be skipped.", flush=True)
+              else:
+                  output["device_id"] = device_id
+                  boot_code, _ = inspect(["xcrun", "simctl", "boot", device_id], 60)
+                  if boot_code != 0:
+                      _, devices = inspect(["xcrun", "simctl", "list", "devices", "available"], 30)
+                      if device_id not in devices or "(Booted)" not in next(
+                          (line for line in devices.splitlines() if device_id in line), ""
+                      ):
+                          print("::warning::The listed iPhone 17 x86_64 simulator could not start. The unsigned simulator build and Appetize package will continue; simulator tests will be skipped.", flush=True)
+                          device_id = None
+
+                  if device_id:
+                      bootstatus_code, _ = inspect(["xcrun", "simctl", "bootstatus", device_id, "-b"], 240)
+                      if bootstatus_code == 0:
+                          output["available"] = "true"
+                          print("Simulator boot and boot-status checks succeeded.", flush=True)
+                      else:
+                          inspect(["xcrun", "simctl", "shutdown", device_id], 30)
+                          print("::warning::The iPhone 17 x86_64 simulator did not become ready. The unsigned simulator build and Appetize package will continue; simulator tests will be skipped.", flush=True)
+          finally:
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as github_output:
+                  for key, value in output.items():
+                      github_output.write(f"{key}={value}\n")
 
       - name: Build x86_64 iOS Simulator app without signing
         run: |
