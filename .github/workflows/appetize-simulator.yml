@@ -17,7 +17,7 @@ jobs:
     name: Core Swift package tests
     # Standard hosted macOS runners are free for public repositories.
     if: github.event.repository.private == false
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - name: Checkout repository
@@ -42,7 +42,7 @@ jobs:
     name: Simulator build and tests
     # This is a separate job so its result is visible independently of Swift tests.
     if: github.event.repository.private == false
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - name: Checkout repository
@@ -56,8 +56,9 @@ jobs:
         with:
           xcode-select-version: "26.4"
 
-      - name: Ensure iOS Simulator runtime is installed
-        run: xcodebuild -downloadPlatform iOS
+      - name: Ensure universal iOS Simulator runtime is installed
+        # Universal includes simulator runtime support for both Intel and Apple silicon hosts.
+        run: xcodebuild -downloadPlatform iOS -architectureVariant universal
 
       - name: Show selected Xcode and simulator SDK
         run: |
@@ -65,16 +66,14 @@ jobs:
           xcrun --sdk iphonesimulator --show-sdk-version
           xcrun simctl list devices available
 
-      - name: Build ARM64 iOS Simulator app without signing
+      - name: Build x86_64 iOS Simulator app without signing
         run: |
           xcodebuild build \
             -workspace Thunderbird.xcworkspace \
             -scheme Thunderbird \
             -configuration Debug \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
+            -destination 'generic/platform=iOS Simulator,arch=x86_64' \
             -derivedDataPath "$RUNNER_TEMP/ThunderbirdDerivedData" \
-            -arch arm64 \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Package app for Appetize
@@ -82,6 +81,8 @@ jobs:
           APP_PATH="$RUNNER_TEMP/ThunderbirdDerivedData/Build/Products/Debug-iphonesimulator/Thunderbird.app"
           ZIP_PATH="$RUNNER_TEMP/Thunderbird-Appetize.zip"
           test -d "$APP_PATH"
+          test -x "$APP_PATH/Thunderbird"
+          lipo -verify_arch x86_64 "$APP_PATH/Thunderbird"
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$ZIP_PATH"
           unzip -l "$ZIP_PATH"
 
@@ -100,8 +101,7 @@ jobs:
           xcodebuild test \
             -workspace Thunderbird.xcworkspace \
             -scheme ThunderbirdTests \
-            -sdk iphonesimulator \
-            -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -destination 'platform=iOS Simulator,name=iPhone 17,arch=x86_64' \
             -derivedDataPath "$RUNNER_TEMP/ThunderbirdTestDerivedData" \
             CODE_SIGNING_ALLOWED=NO
 
