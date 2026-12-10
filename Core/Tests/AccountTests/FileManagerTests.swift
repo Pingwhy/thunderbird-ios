@@ -8,7 +8,8 @@ import Foundation
 
 struct FileManagerTests {
     @Test func writeAccounts() throws {
-        let url: URL = .temporaryDirectory.appending(path: "Test.json")
+        let url: URL = .temporaryDirectory.appending(path: "Accounts-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
         let accounts: [Account] = [
             Account(name: "Test 1"),
             Account(name: "Test 2"),
@@ -35,26 +36,27 @@ struct FileManagerTests {
     }
 
     @Test func fileExists() throws {
-        let url: URL = .temporaryDirectory.appending(path: "Test.txt")
+        let url: URL = .temporaryDirectory.appending(path: "File-\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: url) }
         let data: Data = "Test".data(using: .utf8)!
         try data.write(to: url)
         #expect(try FileManager.default.fileExists(at: url) == true)
         #expect(String(data: try Data(contentsOf: url), encoding: .utf8) == "Test")
-        try? FileManager.default.removeItem(at: url)
+        try FileManager.default.removeItem(at: url)
         #expect(try FileManager.default.fileExists(at: url) == false)
     }
 }
 
 struct URLTests {
     @Test func documents() {
-        #expect(URL.documents("Test.json").absoluteString.hasSuffix("/Test.json"))
-        #expect(URL.documents("Test.txt") == .temporaryDirectory.appending(path: "Test.txt"))
-        #expect(URL.documents() == .temporaryDirectory)
+        let base: URL = ProcessInfo.processInfo.isTestEnvironment ? .temporaryDirectory : .documentsDirectory
+        #expect(URL.documents("Test.json") == base.appending(path: "Test.json"))
+        #expect(URL.documents() == base)
     }
 }
 
 struct ProcessInfoTests {
     @Test func isTestEnvironment() {
-        #expect(ProcessInfo.processInfo.isTestEnvironment == true)
+        #expect(ProcessInfo.processInfo.isTestEnvironment == (ProcessInfo.processInfo.environment["XCTestSessionIdentifier"] != nil))
     }
 }

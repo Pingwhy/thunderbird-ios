@@ -6,6 +6,45 @@
 import Testing
 
 struct DNSResolverTests {
+    @Test func completionGate_resumesOnlyOnceAcrossConcurrentCallbacks() async {
+        let gate = CompletionGate()
+        let lock = NSLock()
+        var completions = 0
+        gate.install { _ in
+            lock.lock()
+            completions += 1
+            lock.unlock()
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<100 {
+                group.addTask { gate.resolve(.failure(CancellationError())) }
+            }
+            await group.waitForAll()
+        }
+        #expect(completions == 1)
+    }
+
+    @Test func completionGate_deliversEarlierCancellationWhenContinuationIsInstalledLater() {
+        let gate = CompletionGate()
+        gate.resolve(.failure(CancellationError()))
+        var completionCount = 0
+        gate.install { result in
+            if case .failure = result {
+                completionCount += 1
+            }
+        }
+        #expect(completionCount == 1)
+    }
+
+    @Test func srvQueryResumesWithCancellation_whenTaskIsCancelled() async {
+        let resolver = SRVResolver(timeoutInterval: 30)
+        let task = Task { try await resolver.query("_imaps._tcp.example.invalid") }
+        task.cancel()
+        await #expect(throws: CancellationError.self) {
+            try await task.value
+        }
+    }
+
     //Expect: Return one record for each of the four services Thundermail publishes.
     //Case: When querying every service for a Thundermail address.
     @Test func querySRV_returnsFourRecords_whenQueryingAllServicesForThundermail() async throws {

@@ -13,19 +13,16 @@ import Testing
 // starts to pass, the test then fails with "known issue was not encountered", and the `withKnownIssue` wrapper
 // has to be removed. The `.bug` trait links each test to its issue.
 struct KnownIssueTests {
-    //Expect: Create the SMTP server without throwing.
-    //Case: When the account signs in with OAuth.
-    @Test(.bug("https://github.com/thunderbird/thunderbird-ios/issues/655", "SMTP: OAuth accounts are refused, so an account signed in with OAuth can't send mail"))
+    // Regression test for #655: an OAuth authorization can configure an SMTP server.
+    @Test
     func smtpServerInit_doesNotThrow_whenAccountUsesOAuth() {
         // Arrange
         let server = Server(.smtp, connectionSecurity: .startTLS, authenticationType: .oauth2, username: "user@example.com", hostname: "smtp.example.com")
         let authorization: Authorization = .oauth(user: "user@example.com", token: .bearer("ACCESS", .distantFuture), refresh: .refresh("REFRESH"))
 
-        withKnownIssue("Tracked in #655") {
-            // Act & Assert
-            #expect(throws: Never.self) {
-                try SMTP.Server(server, authorization: authorization)
-            }
+        // Act & Assert
+        #expect(throws: Never.self) {
+            try SMTP.Server(server, authorization: authorization)
         }
     }
 

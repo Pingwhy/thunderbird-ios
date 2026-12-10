@@ -8,7 +8,7 @@ import SwiftUI
 
 /// A compose screen whose draft remains available when validation or SMTP delivery fails.
 struct ComposeView: View {
-    init(email: Account.Email? = nil) {
+    init(email: Email? = nil) {
         _email = State(initialValue: email)
         _selectedSender = State(initialValue: UUID())
         _to = State(initialValue: email?.to.map(\.description).joined(separator: ", ") ?? "")
@@ -20,7 +20,7 @@ struct ComposeView: View {
 
     @Environment(AccountManager.self) private var accountManager: AccountManager
     @Environment(\.dismiss) private var dismiss
-    @State private var email: Account.Email?
+    @State private var email: Email?
     @State private var selectedSender: UUID
     @State private var to: String
     @State private var cc: String

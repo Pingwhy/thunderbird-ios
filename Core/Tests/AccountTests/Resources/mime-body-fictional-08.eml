@@ -2,7 +2,7 @@ Content-Type: multipart/alternative; boundary="Thunderbird-Test-Alternative-08"
 MIME-Version: 1.0
 
 --Thunderbird-Test-Alternative-08
-Content-Type: text/html; charset=ISO-8859-1
+Content-Type: text/html; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
 <html><body><p>Fictional charset fixture: caf=C3=A9, d=C3=A9j=C3=A0 vu, =

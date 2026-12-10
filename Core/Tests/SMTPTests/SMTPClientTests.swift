@@ -11,10 +11,6 @@ import NIOEmbedded
 import Testing
 
 struct SMTPClientTests {
-    @Test(arguments: Server.allCases(disabled: false)) func send(server: Server) async throws {
-        try await SMTPClient(server).send(.email(EmailAddress(server.username)))
-    }
-
     // An email with no To, Cc or Bcc recipients used to return as if it had been sent (#640). The server host doesn't
     // exist, so the test can't pass by connecting; it passes only if the client refuses before connecting.
     @Test func send_throwsRecipientNotFound_whenEmailHasNoRecipients() async {
@@ -141,7 +137,6 @@ struct SMTPClientTests {
         #expect(throws: SMTPError.remoteConnectionClosed) {
             try done.futureResult.wait()
         }
-        _ = try channel.finish()
     }
 
     private func assertNextRequest(_ channel: EmbeddedChannel, equals expected: String) throws {

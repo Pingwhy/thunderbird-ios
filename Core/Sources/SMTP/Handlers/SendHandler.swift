@@ -223,7 +223,6 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
             case .okAfterQuit:
                 guard require(code, [221], text: text) else { break }
                 done.succeed()
-                context.close(promise: nil)
                 expect = .nothing
             case .error:
                 // Keep the first failure and avoid crashing if the server sends more data while the channel closes.
@@ -236,7 +235,12 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
 
     /// Fail the send with ``SMTPError/remoteConnectionClosed`` when the connection closes.
     func channelInactive(context: ChannelHandlerContext) {
-        expect = .error(SMTPError.remoteConnectionClosed)
+        switch expect {
+        case .nothing, .error:
+            break
+        default:
+            expect = .error(SMTPError.remoteConnectionClosed)
+        }
     }
 
     /// Fail the send with any error from the pipeline, and close the connection.

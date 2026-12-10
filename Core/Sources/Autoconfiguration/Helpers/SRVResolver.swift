@@ -5,12 +5,51 @@
 import Foundation
 import dnssd
 
+/// A thread-safe one-shot gate for callbacks which may race with a timeout or cancellation.
+final class CompletionGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var completion: ((Result<[SRVRecord], Error>) -> Void)?
+    private var result: Result<[SRVRecord], Error>?
+
+    func install(_ completion: @escaping (Result<[SRVRecord], Error>) -> Void) {
+        lock.lock()
+        let result = self.result
+        if case nil = result {
+            self.completion = completion
+        }
+        lock.unlock()
+        if let result {
+            completion(result)
+        }
+    }
+
+    func resolve(_ result: Result<[SRVRecord], Error>) {
+        lock.lock()
+        guard case nil = self.result else {
+            lock.unlock()
+            return
+        }
+        self.result = result
+        let completion = self.completion
+        self.completion = nil
+        lock.unlock()
+        completion?(result)
+    }
+
+    var isResolved: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if case .some = result { return true }
+        return false
+    }
+}
+
 /// Uses Apple `dnssd` to resolve DNS service (SRV) records.
 ///
 /// Adapted from https://github.com/jamf/NoMAD-2/blob/main/NoMAD/SRVLookups/SRVResolver.swift
 ///
 /// Single-use: create one resolver per query. Resolves with `URLError(.cannotFindHost)` on error or timeout.
-class SRVResolver {
+class SRVResolver: @unchecked Sendable {
     /// Seconds to wait for an answer before failing.
     let timeoutInterval: TimeInterval
 
@@ -20,15 +59,22 @@ class SRVResolver {
     /// - Returns: The records found, in the order DNS returned them; empty if the name has no SRV records.
     /// - Throws: `URLError(.cannotFindHost)` on error or timeout.
     func query(_ query: String) async throws -> [SRVRecord] {
-        try await withCheckedThrowingContinuation { continuation in
-            self.query(query) { result in
-                switch result {
-                case .success(let records):
-                    continuation.resume(returning: records)
-                case .failure(let error):
-                    continuation.resume(throwing: error)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                self.completionGate.install { result in
+                    switch result {
+                    case .success(let records):
+                        continuation.resume(returning: records)
+                    case .failure(let error):
+                        continuation.resume(throwing: error)
+                    }
                 }
+                guard !self.completionGate.isResolved else { return }
+                self.query(query)
             }
+        } onCancel: {
+            self.completionGate.resolve(.failure(CancellationError()))
+            self.queue.async { self.cancel() }
         }
     }
 
@@ -39,11 +85,8 @@ class SRVResolver {
         self.timeoutInterval = timeoutInterval
     }
 
-    private typealias Completion = (Result<[SRVRecord], Error>) -> Void
-
-    private var completion: Completion?
+    private let completionGate = CompletionGate()
     private var records: [SRVRecord] = []
-    private var query: String?
     private var dispatchSourceRead: DispatchSourceRead?
     private var timeoutTimer: DispatchSourceTimer?
     private var serviceRef: DNSServiceRef?
@@ -59,14 +102,18 @@ class SRVResolver {
             resolver.records.append(record)
         }
         if (flags & kDNSServiceFlagsMoreComing) == 0 {
-            resolver.cancel()
-            resolver.completion?(.success(resolver.records))
+            resolver.finish(.success(resolver.records))
         }
     }
 
-    private func query(_ query: String, completion: Completion? = nil) {
-        self.completion = completion
-        self.query = query
+    private func query(_ query: String) {
+        queue.async { [weak self] in
+            guard let self, !self.completionGate.isResolved else { return }
+            self.beginQuery(query)
+        }
+    }
+
+    private func beginQuery(_ query: String) {
         let error: DNSServiceErrorType = DNSServiceQueryRecord(
             &serviceRef,
             kDNSServiceFlagsReturnIntermediates,
@@ -109,8 +156,13 @@ class SRVResolver {
     }
 
     private func fail() {
+        finish(.failure(URLError(.cannotFindHost)))
+    }
+
+    /// Resolve the query at most once when a DNS reply, an error, or the timeout wins the race.
+    private func finish(_ result: Result<[SRVRecord], Error>) {
         cancel()
-        completion?(.failure(URLError(.cannotFindHost)))
+        completionGate.resolve(result)
     }
 
     private func cancel() {
