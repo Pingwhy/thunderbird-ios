@@ -3,6 +3,8 @@
 xcuserdata
 *.xcuserstate
 Package.resolved
+!Core/Package.resolved
+!Thunderbird.xcworkspace/xcshareddata/swiftpm/Package.resolved
 .swiftpm
 .build/
 DerivedData/
