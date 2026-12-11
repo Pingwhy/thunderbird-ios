@@ -2,6 +2,8 @@
 .DS_Store
 xcuserdata
 Package.resolved
+!Core/Package.resolved
+!Thunderbird/Thunderbird.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 .swiftpm
 .build/
 
