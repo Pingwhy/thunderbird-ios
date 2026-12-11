@@ -35,9 +35,14 @@ jobs:
           swift --version
           xcodebuild -version
 
+      - name: Verify committed Core package lockfile
+        run: |
+          test -f Core/Package.resolved
+          git ls-files --error-unmatch Core/Package.resolved
+
       - name: Resolve Core package dependencies
         timeout-minutes: 15
-        run: swift package --package-path Core resolve --verbose
+        run: swift package --package-path Core resolve --force-resolved-versions --verbose
 
       - name: Build Core and test targets
         timeout-minutes: 50
@@ -59,6 +64,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify committed Xcode workspace package lockfile
+        run: |
+          test -f Thunderbird.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          git ls-files --error-unmatch Thunderbird.xcworkspace/xcshareddata/swiftpm/Package.resolved
+
       # Match thunderbird-ios' shippable-builds.yml Xcode version.
       - name: Select project Xcode version
         uses: mobiledevops/xcode-select-version-action@7b50160de7c8bd6a8c4ee2c2e6b5ee0983886c0b # v1.1.0
@@ -72,6 +82,7 @@ jobs:
             -workspace Thunderbird.xcworkspace \
             -scheme Thunderbird \
             -configuration Debug \
+            -disableAutomaticPackageResolution \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/ThunderbirdDerivedData" \
             CODE_SIGNING_ALLOWED=NO
@@ -171,6 +182,7 @@ jobs:
           xcodebuild test \
             -workspace Thunderbird.xcworkspace \
             -scheme ThunderbirdTests \
+            -disableAutomaticPackageResolution \
             -destination "platform=iOS Simulator,id=${{ steps.simulator-runtime.outputs.device_id }}" \
             -derivedDataPath "$RUNNER_TEMP/ThunderbirdTestDerivedData" \
             CODE_SIGNING_ALLOWED=NO
@@ -193,6 +205,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify committed Xcode workspace package lockfile
+        run: |
+          test -f Thunderbird.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          git ls-files --error-unmatch Thunderbird.xcworkspace/xcshareddata/swiftpm/Package.resolved
+
       - name: Select project Xcode version
         uses: mobiledevops/xcode-select-version-action@7b50160de7c8bd6a8c4ee2c2e6b5ee0983886c0b # v1.1.0
         with:
@@ -210,6 +227,7 @@ jobs:
             -scheme Thunderbird \
             -configuration Debug \
             -sdk iphoneos \
+            -disableAutomaticPackageResolution \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/ThunderbirdDeviceDerivedData" \
             CODE_SIGNING_ALLOWED=NO \
