@@ -4,7 +4,7 @@ xcuserdata
 *.xcuserstate
 Package.resolved
 !Core/Package.resolved
-!Thunderbird.xcworkspace/xcshareddata/swiftpm/Package.resolved
+!Thunderbird/Thunderbird.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 .swiftpm
 .build/
 DerivedData/

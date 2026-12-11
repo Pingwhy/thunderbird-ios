@@ -79,13 +79,62 @@ jobs:
               print(f"swift-nio-imap manifest declares {platform} {match.group(1)}; project minimum is {maximum}.")
           PY
 
-      - name: Resolve Thunderbird Xcode workspace dependencies
+      - name: Resolve Thunderbird Xcode project dependencies
         timeout-minutes: 20
         run: |
+          set -o pipefail
           xcodebuild -resolvePackageDependencies \
-            -workspace Thunderbird.xcworkspace \
+            -project Thunderbird/Thunderbird.xcodeproj \
             -scheme Thunderbird \
-            -clonedSourcePackagesDirPath "$RUNNER_TEMP/ThunderbirdSourcePackages"
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/ThunderbirdSourcePackages" \
+            2>&1 | tee "$RUNNER_TEMP/Thunderbird-xcode-resolve.log"
+
+      - name: Diagnose Xcode dependency and lockfile locations
+        timeout-minutes: 5
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          repository = Path.cwd()
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          home = Path.home()
+          project_lock = Path("Thunderbird/Thunderbird.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved")
+          workspace_lock = Path("Thunderbird.xcworkspace/xcshareddata/swiftpm/Package.resolved")
+          package_root = runner_temp / "ThunderbirdSourcePackages"
+          derived_data = home / "Library/Developer/Xcode/DerivedData"
+
+          for label, path in (
+              ("Xcode project lockfile (expected)", repository / project_lock),
+              ("Top-level workspace lockfile (diagnostic)", repository / workspace_lock),
+              ("Xcode cloned SourcePackages directory", package_root),
+              ("Runner temporary directory", runner_temp),
+              ("Default Xcode DerivedData directory", derived_data),
+          ):
+              print(f"{label}: {path} (exists={path.exists()})")
+
+          roots = [
+              ("repository", repository),
+              ("cloned SourcePackages", package_root),
+              ("runner temporary directory", runner_temp),
+              ("Xcode DerivedData", derived_data),
+          ]
+          found = set()
+          for label, root in roots:
+              if not root.is_dir():
+                  continue
+              for path in root.rglob("Package.resolved"):
+                  if any(part in {".git", ".build"} for part in path.parts):
+                      continue
+                  resolved = path.resolve()
+                  if resolved in found:
+                      continue
+                  found.add(resolved)
+                  print(f"Package.resolved candidate ({label}): {path}")
+
+          if not found:
+              print("No Package.resolved file exists in the repository or inspected Xcode/temporary directories.")
+          PY
 
       - name: Check resolved dependency platform declarations
         run: |
@@ -148,27 +197,25 @@ jobs:
           from pathlib import Path
 
           root = Path.cwd()
-          excluded = {".git", ".build", "DerivedData"}
-          candidates = []
-          for path in root.rglob("Package.resolved"):
-              relative = path.relative_to(root)
-              if any(part in excluded for part in relative.parts) or relative.parts[0] == "Core":
-                  continue
-              if path.is_file():
-                  candidates.append(path)
-
-          if len(candidates) != 1:
-              found = "\n".join(str(path.relative_to(root)) for path in candidates) or "(none)"
+          actual = root / "Thunderbird/Thunderbird.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+          if not actual.is_file() or actual.stat().st_size == 0:
               raise SystemExit(
-                  "Expected exactly one Xcode-generated Package.resolved after resolving the workspace; "
-                  f"found {len(candidates)}:\n{found}"
+                  "Xcode resolved dependencies but did not generate the project's Package.resolved at "
+                  f"{actual.relative_to(root)}. See the preceding diagnostic step. No lockfile was fabricated."
               )
 
-          actual = candidates[0]
-          print(f"Xcode workspace Package.resolved was generated at: {actual.relative_to(root)}")
           lock = json.loads(actual.read_text(encoding="utf-8"))
           pins = lock.get("pins", [])
-          print("Xcode workspace package pins:")
+          expected = [pin for pin in pins if pin.get("identity", "").lower() == "swift-rich-html-editor"]
+          if len(expected) != 1 or not expected[0].get("state", {}).get("revision"):
+              identities = ", ".join(sorted(pin.get("identity", "<unknown>") for pin in pins)) or "(none)"
+              raise SystemExit(
+                  "The Xcode project lockfile does not contain exactly one resolved swift-rich-html-editor pin; "
+                  f"found pins: {identities}. Refusing to upload an unrelated lockfile."
+              )
+
+          print(f"Verified Xcode project Package.resolved at: {actual.relative_to(root)}")
+          print("Xcode project package pins:")
           for pin in sorted(pins, key=lambda item: item.get("identity", "")):
               state = pin.get("state", {})
               print(f"  {pin.get('identity')}: version={state.get('version')} revision={state.get('revision')}")
@@ -177,7 +224,7 @@ jobs:
           (artifact_dir / "Xcode.Package.resolved").write_bytes(actual.read_bytes())
           (artifact_dir / "README.txt").write_text(
               "Generated by the manual bootstrap-lockfiles workflow mode.\n"
-              f"Xcode workspace lockfile source path: {actual.relative_to(root)}\n"
+              f"Xcode project lockfile source and destination path: {actual.relative_to(root)}\n"
               "Core lockfile source path: Core/Package.resolved\n"
               "These files are artifacts only; this workflow does not commit or push them.\n",
               encoding="utf-8",
@@ -245,18 +292,8 @@ jobs:
 
       - name: Verify committed Xcode workspace package lockfile
         run: |
-          set -euo pipefail
-          lockfiles=()
-          while IFS= read -r -d '' lockfile; do
-            lockfiles+=("${lockfile#./}")
-          done < <(find . -type f -name Package.resolved -not -path '*/.git/*' -not -path '*/.build/*' -not -path './Core/*' -print0)
-          if [[ ${#lockfiles[@]} -ne 1 ]]; then
-            printf 'Expected exactly one Xcode workspace Package.resolved; found %s:\n' "${#lockfiles[@]}" >&2
-            printf '%s\n' "${lockfiles[@]}" >&2
-            exit 1
-          fi
-          lockfile="${lockfiles[0]}"
-          echo "Using Xcode workspace lockfile: $lockfile"
+          lockfile="Thunderbird/Thunderbird.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+          test -s "$lockfile"
           git ls-files --error-unmatch "$lockfile"
 
       # Match thunderbird-ios' shippable-builds.yml Xcode version.
@@ -397,18 +434,8 @@ jobs:
 
       - name: Verify committed Xcode workspace package lockfile
         run: |
-          set -euo pipefail
-          lockfiles=()
-          while IFS= read -r -d '' lockfile; do
-            lockfiles+=("${lockfile#./}")
-          done < <(find . -type f -name Package.resolved -not -path '*/.git/*' -not -path '*/.build/*' -not -path './Core/*' -print0)
-          if [[ ${#lockfiles[@]} -ne 1 ]]; then
-            printf 'Expected exactly one Xcode workspace Package.resolved; found %s:\n' "${#lockfiles[@]}" >&2
-            printf '%s\n' "${lockfiles[@]}" >&2
-            exit 1
-          fi
-          lockfile="${lockfiles[0]}"
-          echo "Using Xcode workspace lockfile: $lockfile"
+          lockfile="Thunderbird/Thunderbird.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+          test -s "$lockfile"
           git ls-files --error-unmatch "$lockfile"
 
       - name: Select project Xcode version
