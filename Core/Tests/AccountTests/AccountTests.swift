@@ -57,8 +57,9 @@ extension AccountTests {
 
 extension AccountTests {
     @Test(.enabled(if: isKeychainAvailable)) func authorization() async throws {
-        URLCredentialStorage.shared.deleteAuthorizations()
-        var account: Account = Account("test-user@example.invalid")
+        let testAddress = "test-\(UUID().uuidString.lowercased())@example.invalid"
+        var account: Account = Account(testAddress)
+        defer { account.deleteAuthorization() }
         #expect(account.authorization == .none)
         account.authorization =
             .oauth(

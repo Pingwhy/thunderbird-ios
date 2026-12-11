@@ -57,6 +57,7 @@ struct SMTPClientTests {
         try channel.pipeline.addHandler(SendHandler(message, recipients: message.allRecipients, server: server, done: done)).wait()
 
         try channel.writeInbound(Response.ok(220, "ready"))
+        try assertNextRequest(channel, equals: "EHLO smtp.example.test\r\n")
         try channel.writeInbound(Response.ok(250, "hello"))
         try assertNextRequest(channel, equals: "AUTH XOAUTH2 dXNlcj1hbGljZUBleGFtcGxlLnRlc3QBYXV0aD1CZWFyZXIgZXhwaXJlZC10b2tlbgEB\r\n")
         try channel.writeInbound(Response.ok(334, "OAuth token rejected"))
