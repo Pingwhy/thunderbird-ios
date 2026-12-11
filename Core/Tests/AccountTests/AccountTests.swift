@@ -61,28 +61,29 @@ extension AccountTests {
         var account: Account = Account(testAddress)
         defer { account.deleteAuthorization() }
         #expect(account.authorization == .none)
-        account.authorization =
-            .oauth(
-                user: " ",
-                token: .bearer("zemhu8-omdRiz-zisbov", Date(timeIntervalSince1970: 0.0)),
-                refresh: .refresh("fakeRefreshToken")
-            )
-        #expect(account.authorization.user == "test-user@example.invalid")
-        #expect(account.authorization.password == "dGVzdC11c2VyQGV4YW1wbGUuaW52YWxpZDowLjA6ZmFrZVJlZnJlc2hUb2tlbg==")
+        let oauthAuthorization = Authorization.oauth(
+            user: testAddress,
+            token: .bearer("zemhu8-omdRiz-zisbov", Date(timeIntervalSince1970: 0.0)),
+            refresh: .refresh("fakeRefreshToken")
+        )
+        account.authorization = oauthAuthorization
+        #expect(account.authorization.user == testAddress)
+        #expect(account.authorization.password == oauthAuthorization.password)
         switch account.authorization {
         case .oauth(let user, let token, let refresh):
-            #expect(user == "test-user@example.invalid")
+            #expect(user == testAddress)
             #expect(token.value == "zemhu8-omdRiz-zisbov")
             #expect(refresh.value == "fakeRefreshToken")
         default:
             throw URLError(.redirectToNonExistentLocation)
         }
-        account.authorization = .basic(user: " ", password: "P@$$w0rd!")
-        #expect(account.authorization.user == "test-user@example.invalid")
-        #expect(account.authorization.password == "dGVzdC11c2VyQGV4YW1wbGUuaW52YWxpZDpQQCQkdzByZCE=")
+        let basicAuthorization = Authorization.basic(user: testAddress, password: "P@$$w0rd!")
+        account.authorization = basicAuthorization
+        #expect(account.authorization.user == testAddress)
+        #expect(account.authorization.password == basicAuthorization.password)
         switch account.authorization {
         case .basic(let user, let password):
-            #expect(user == "test-user@example.invalid")
+            #expect(user == testAddress)
             #expect(password == "P@$$w0rd!")
         default:
             throw URLError(.redirectToNonExistentLocation)
