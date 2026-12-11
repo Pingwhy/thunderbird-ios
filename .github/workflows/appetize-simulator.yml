@@ -4,6 +4,15 @@ name: Free iOS CI
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Select the operation to run
+        type: choice
+        required: true
+        default: build-and-test
+        options:
+          - build-and-test
+          - bootstrap-lockfiles
 
 permissions:
   contents: read
@@ -13,10 +22,180 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  bootstrap-lockfiles:
+    name: Generate package lockfiles only
+    if: github.event.repository.private == false && github.event.inputs.mode == 'bootstrap-lockfiles'
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select project Xcode version
+        uses: mobiledevops/xcode-select-version-action@7b50160de7c8bd6a8c4ee2c2e6b5ee0983886c0b # v1.1.0
+        with:
+          xcode-select-version: "26.4"
+
+      - name: Show toolchain versions
+        run: |
+          swift --version
+          xcodebuild -version
+
+      - name: Resolve Core Swift package dependencies
+        timeout-minutes: 15
+        run: swift package --package-path Core resolve --verbose
+
+      - name: Verify the Core lock and iOS 18 / macOS 15 compatibility
+        run: |
+          python3 - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          lock_path = Path("Core/Package.resolved")
+          lock = json.loads(lock_path.read_text(encoding="utf-8"))
+          pins = lock.get("pins", [])
+          matching = [pin for pin in pins if pin.get("identity", "").lower() == "swift-nio-imap"]
+          if len(matching) != 1:
+              raise SystemExit(f"Expected exactly one swift-nio-imap pin, found {len(matching)}")
+          pin = matching[0]
+          state = pin.get("state", {})
+          if state.get("version") != "0.5.0":
+              raise SystemExit(f"swift-nio-imap must be 0.5.0, found {state.get('version')!r}")
+          print(f"swift-nio-imap is pinned to {state['version']} ({state.get('revision', 'revision unavailable')}).")
+
+          manifest_path = Path("Core/.build/checkouts/swift-nio-imap/Package.swift")
+          if not manifest_path.is_file():
+              raise SystemExit(f"Resolved swift-nio-imap manifest not found at {manifest_path}")
+          manifest = manifest_path.read_text(encoding="utf-8")
+          for platform, maximum in (("iOS", 18), ("macOS", 15)):
+              match = re.search(rf"\.{platform}\(\.v(\d+)\)", manifest)
+              if not match:
+                  raise SystemExit(f"Could not determine swift-nio-imap's declared {platform} minimum from its manifest")
+              if int(match.group(1)) > maximum:
+                  raise SystemExit(f"swift-nio-imap requires {platform} {match.group(1)}, above project target {maximum}")
+              print(f"swift-nio-imap manifest declares {platform} {match.group(1)}; project minimum is {maximum}.")
+          PY
+
+      - name: Resolve Thunderbird Xcode workspace dependencies
+        timeout-minutes: 20
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -workspace Thunderbird.xcworkspace \
+            -scheme Thunderbird \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/ThunderbirdSourcePackages"
+
+      - name: Check resolved dependency platform declarations
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          checkout_roots = [
+              Path("Core/.build/checkouts"),
+              Path(os.environ["RUNNER_TEMP"]) / "ThunderbirdSourcePackages" / "checkouts",
+          ]
+          pattern = re.compile(r"\.(iOS|macOS)\(\.v(\d+)(?:_(\d+))?\)")
+          limits = {"iOS": (18, 0), "macOS": (15, 0)}
+          checked = set()
+          xcode_manifest_count = 0
+
+          for root_index, checkout_root in enumerate(checkout_roots):
+              if not checkout_root.is_dir():
+                  continue
+              for package_dir in checkout_root.iterdir():
+                  manifest_path = package_dir / "Package.swift"
+                  if not manifest_path.is_file():
+                      continue
+                  if root_index == 1:
+                      xcode_manifest_count += 1
+                  manifest = manifest_path.read_text(encoding="utf-8")
+                  for platform, major, minor in pattern.findall(manifest):
+                      version = (int(major), int(minor or 0))
+                      if version > limits[platform]:
+                          raise SystemExit(
+                              f"{package_dir.name} declares {platform} {version[0]}.{version[1]}, "
+                              f"above the project minimum {limits[platform][0]}.{limits[platform][1]}"
+                          )
+                      checked.add((package_dir.name, platform, version))
+
+          nio_imap = Path("Core/.build/checkouts/swift-nio-imap/Package.swift")
+          if not nio_imap.is_file():
+              raise SystemExit("The resolved swift-nio-imap checkout is missing")
+          if xcode_manifest_count == 0:
+              raise SystemExit("No Xcode-resolved package manifests found in the configured source packages directory")
+          for platform in ("iOS", "macOS"):
+              if not any(name == "swift-nio-imap" and declared_platform == platform
+                         for name, declared_platform, _ in checked):
+                  raise SystemExit(f"Could not verify swift-nio-imap's declared {platform} minimum")
+
+          print(f"Checked declared iOS/macOS minimums in {len(checked)} resolved package declarations.")
+          print("No resolved package declares an iOS minimum above 18 or macOS minimum above 15.")
+          PY
+
+      - name: Collect and verify generated lockfiles
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/Thunderbird-Package-Lockfiles"
+          test -s Core/Package.resolved
+          cp Core/Package.resolved "$RUNNER_TEMP/Thunderbird-Package-Lockfiles/Core.Package.resolved"
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path.cwd()
+          excluded = {".git", ".build", "DerivedData"}
+          candidates = []
+          for path in root.rglob("Package.resolved"):
+              relative = path.relative_to(root)
+              if any(part in excluded for part in relative.parts) or relative.parts[0] == "Core":
+                  continue
+              if path.is_file():
+                  candidates.append(path)
+
+          if len(candidates) != 1:
+              found = "\n".join(str(path.relative_to(root)) for path in candidates) or "(none)"
+              raise SystemExit(
+                  "Expected exactly one Xcode-generated Package.resolved after resolving the workspace; "
+                  f"found {len(candidates)}:\n{found}"
+              )
+
+          actual = candidates[0]
+          print(f"Xcode workspace Package.resolved was generated at: {actual.relative_to(root)}")
+          lock = json.loads(actual.read_text(encoding="utf-8"))
+          pins = lock.get("pins", [])
+          print("Xcode workspace package pins:")
+          for pin in sorted(pins, key=lambda item: item.get("identity", "")):
+              state = pin.get("state", {})
+              print(f"  {pin.get('identity')}: version={state.get('version')} revision={state.get('revision')}")
+
+          artifact_dir = Path(__import__("os").environ["RUNNER_TEMP"]) / "Thunderbird-Package-Lockfiles"
+          (artifact_dir / "Xcode.Package.resolved").write_bytes(actual.read_bytes())
+          (artifact_dir / "README.txt").write_text(
+              "Generated by the manual bootstrap-lockfiles workflow mode.\n"
+              f"Xcode workspace lockfile source path: {actual.relative_to(root)}\n"
+              "Core lockfile source path: Core/Package.resolved\n"
+              "These files are artifacts only; this workflow does not commit or push them.\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Upload generated lockfiles
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Thunderbird-Package-Lockfiles
+          path: ${{ runner.temp }}/Thunderbird-Package-Lockfiles/
+          if-no-files-found: error
+          retention-days: 7
+
   swift-tests:
     name: Core Swift package tests
     # Standard hosted macOS runners are free for public repositories.
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && github.event.inputs.mode == 'build-and-test'
     runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
@@ -55,7 +234,7 @@ jobs:
   simulator-build:
     name: Simulator build and tests
     # Keep simulator packaging and tests separate from the physical-device build.
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && github.event.inputs.mode == 'build-and-test'
     runs-on: macos-26-intel
     timeout-minutes: 120
     steps:
@@ -66,8 +245,15 @@ jobs:
 
       - name: Verify committed Xcode workspace package lockfile
         run: |
-          test -f Thunderbird.xcworkspace/xcshareddata/swiftpm/Package.resolved
-          git ls-files --error-unmatch Thunderbird.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          set -euo pipefail
+          mapfile -d '' -t lockfiles < <(find . -type f -name Package.resolved -not -path '*/.git/*' -not -path '*/.build/*' -not -path './Core/*' -print0)
+          if [[ ${#lockfiles[@]} -ne 1 ]]; then
+            printf 'Expected exactly one Xcode workspace Package.resolved; found %s: %s\n' "${#lockfiles[@]}" "${lockfiles[*]:-(none)}" >&2
+            exit 1
+          fi
+          lockfile="${lockfiles[0]#./}"
+          echo "Using Xcode workspace lockfile: $lockfile"
+          git ls-files --error-unmatch "$lockfile"
 
       # Match thunderbird-ios' shippable-builds.yml Xcode version.
       - name: Select project Xcode version
@@ -196,7 +382,7 @@ jobs:
     # Cross-compile the real iPhone target on the standard Intel runner.
     # This checks device SDK compatibility; it does not produce an installable,
     # signed app or change the project's iPhone platform settings.
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && github.event.inputs.mode == 'build-and-test'
     runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
@@ -207,8 +393,15 @@ jobs:
 
       - name: Verify committed Xcode workspace package lockfile
         run: |
-          test -f Thunderbird.xcworkspace/xcshareddata/swiftpm/Package.resolved
-          git ls-files --error-unmatch Thunderbird.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          set -euo pipefail
+          mapfile -d '' -t lockfiles < <(find . -type f -name Package.resolved -not -path '*/.git/*' -not -path '*/.build/*' -not -path './Core/*' -print0)
+          if [[ ${#lockfiles[@]} -ne 1 ]]; then
+            printf 'Expected exactly one Xcode workspace Package.resolved; found %s: %s\n' "${#lockfiles[@]}" "${lockfiles[*]:-(none)}" >&2
+            exit 1
+          fi
+          lockfile="${lockfiles[0]#./}"
+          echo "Using Xcode workspace lockfile: $lockfile"
+          git ls-files --error-unmatch "$lockfile"
 
       - name: Select project Xcode version
         uses: mobiledevops/xcode-select-version-action@7b50160de7c8bd6a8c4ee2c2e6b5ee0983886c0b # v1.1.0
